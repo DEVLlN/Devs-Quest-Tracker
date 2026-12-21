@@ -203,10 +203,8 @@ def main():
                     for line in file:
                         if line[:10] == "## Version":
                             print("## Version: " + vs)
-                        elif line[:8] == '## Title':
+                        elif line[:8] == '## Title' and toc != tocs[160]:
                             title = "DeV's Quest Tracker"
-                            if toc == tocs[160]:
-                                title = "DeV's Better Map and Quest Tracking"
                             print(f"## Title: {title}|cFF00FF00 {vs}|r")
                         else:
                             print(line, end="")
