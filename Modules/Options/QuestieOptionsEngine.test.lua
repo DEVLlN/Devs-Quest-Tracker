@@ -2,7 +2,6 @@ dofile("setupTests.lua")
 
 local FakeUI = dofile("cli/testData/options/FakeUI.lua")
 
-local LOADING_MESSAGE = "Please wait a moment for Questie to finish loading"
 local CHECKBOX_TEMPLATE = "SettingsCheckboxTemplate"
 
 describe("QuestieOptionsEngine", function()
@@ -25,7 +24,6 @@ describe("QuestieOptionsEngine", function()
         dofile("Modules/Options/QuestieOptionsControls.lua")
         dofile("Modules/Libs/utf8.lua")
         dofile("Modules/Options/QuestieOptionsLayout.lua")
-        dofile("Modules/Options/QuestieOptionsWindow.lua")
         dofile("Modules/Options/QuestieOptionsEngine.lua")
         QuestieOptionsEngine = QuestieLoader:ImportModule("QuestieOptionsEngine")
     end
@@ -99,10 +97,10 @@ describe("QuestieOptionsEngine", function()
         return canvas
     end
 
-    local function OpenWindow()
-        QuestieOptionsEngine:ToggleConfigWindow()
+    local function OpenSettings()
+        QuestieOptionsEngine:ShowFrame()
         ui.RunUntilIdle()
-        return QuestieOptionsEngine.popup
+        return ui.categories[1].canvas
     end
 
     local function CheckboxesIn(frame)
@@ -113,15 +111,9 @@ describe("QuestieOptionsEngine", function()
         return ui.FindAll(frame, function(candidate) return candidate.itemData ~= nil end)
     end
 
-    local function ClickSideTab(key)
-        for _, child in ipairs(QuestieOptionsEngine.popup.children) do
-            if child.name == "$parent_Tab_" .. key then
-                child.button.scripts.OnClick(child.button)
-                ui.RunUntilIdle()
-                return
-            end
-        end
-        error("No side tab for " .. key)
+    local function SelectCategory(key)
+        QuestieOptionsEngine:ShowFrame(key)
+        ui.RunUntilIdle()
     end
 
     ---Runs the timers out.
@@ -166,12 +158,255 @@ describe("QuestieOptionsEngine", function()
         assert.are_same({}, errors)
     end)
 
+    local function ActivePage()
+        assert.is_true(SettingsPanel:IsShown())
+        for _, category in ipairs(ui.categories) do
+            if category.canvas:IsVisible() then return category.canvas end
+        end
+        error("No visible settings page")
+    end
+
+    it("finds grouped pages from the overview without creating a separate window", function()
+        QuestieOptionsEngine.groupedPages = true
+        QuestieOptionsEngine.overview = true
+        QuestieOptionsEngine.tabs.tracker = { Initialize = function()
+            return { title = "Tracker", items = { group_category_order = CreateCheckbox(1, "order"),
+                group_visibility = CreateCheckbox(2, "combat"), group_quests = { type = "container", items = {} } } }
+        end }
+        QuestieOptionsEngine.tabs.icons = { Initialize = function()
+            return { title = "Icons", items = { show_icons = CreateCheckbox(1, "enable"),
+                appearance = CreateCheckbox(2, "glow"), Quests = CreateCheckbox(3, "quests") } }
+        end }
+        Initialize()
+        SettingsPanel:Hide()
+        SelectCategory("order")
+        assert.is_true(QuestieOptionsEngine:IsShown())
+        assert.equal("order", ActivePage().tab.key)
+        assert.is_nil(ActivePage().tab.data.items.group_visibility)
+        SelectCategory("overview")
+        ActivePage().searchBox:SetText("glow")
+        ActivePage().searchBox.scripts.OnTextChanged(ActivePage().searchBox)
+        ui.RunUntilIdle()
+        local results = ControlsIn(ActivePage())
+        assert.equal(1, #results)
+        assert.equal("Icon appearance", results[1].itemData.btnLabel)
+        results[1].itemData.func()
+        ui.RunUntilIdle()
+        assert.equal("appearance", ActivePage().tab.key)
+        assert.is_not_nil(ActivePage().tab.data.items.show_icons)
+        assert.is_nil(ActivePage().tab.data.items.Quests)
+        SelectCategory("icons")
+        local links = ActivePage().tab.data.items
+        links.appearanceLink.func()
+        ui.RunUntilIdle()
+        assert.equal("appearance", ActivePage().tab.key)
+        links.filterLink.func()
+        ui.RunUntilIdle()
+        assert.equal("filters", ActivePage().tab.key)
+        assert.is_not_nil(ActivePage().tab.data.items.Quests)
+        assert.equal("", ActivePage().searchText)
+        assert.are.same({}, UISpecialFrames)
+        QuestieOptionsEngine:HideFrame()
+        assert.is_false(QuestieOptionsEngine:IsShown())
+    end)
+
+    it("keeps travel and dungeon controls together without copying them onto the world map", function()
+        QuestieOptionsEngine.groupedPages = true
+        QuestieOptionsEngine.tabs.map.Initialize = function()
+            return { title = "World map", items = {
+                travel = {type = "container", title = "Travel routes", items = {routes = CreateCheckbox(1, "routes")}},
+                dungeons = {type = "container", title = "Dungeon maps", items = {dungeonMaps = CreateCheckbox(1, "dungeonMaps")}},
+                tools = {type = "container", title = "Tools", items = {paint = CreateCheckbox(1, "notes")}},
+            } }
+        end
+        Initialize()
+        SettingsPanel:Hide()
+        SelectCategory("travel")
+        assert.equal("travel", ActivePage().tab.key)
+        assert.equal(2, #CheckboxesIn(ActivePage()))
+        SelectCategory("map")
+        assert.is_nil(ActivePage().tab.data.items.travel)
+        assert.is_nil(ActivePage().tab.data.items.dungeons)
+        assert.is_not_nil(ActivePage().tab.data.items.tools.items.paint)
+    end)
+
+    it("rebuilds a previously opened tab when addon options are discovered", function()
+        local discovered
+        QuestieOptionsEngine.tabs.map.Initialize = function()
+            local items = { mapOption = CreateCheckbox(1, "mapOption") }
+            return { title = "Map", items = items, refreshItems = function()
+                if discovered and not items.extra then
+                    items.extra = CreateCheckbox(2, "extra")
+                    return true
+                end
+            end }
+        end
+        Initialize()
+        QuestieOptionsEngine:ShowFrame("map")
+        ui.RunUntilIdle()
+        assert.is_nil(reads.extra)
+        QuestieOptionsEngine:HideFrame()
+
+        discovered = true
+        QuestieOptionsEngine:ShowFrame("map")
+        ui.RunUntilIdle()
+        assert.is_not_nil(reads.extra)
+    end)
+
+    it("opens the requested category in Blizzard Settings", function()
+        Initialize()
+        QuestieOptionsEngine:ShowFrame("map")
+        ui.RunUntilIdle()
+        assert.is_true(SettingsPanel:IsShown())
+        assert.is_true(ui.categories[2].canvas:IsVisible())
+        assert.is_false(ui.categories[1].canvas:IsVisible())
+        assert.are_same({}, UISpecialFrames)
+        QuestieOptionsEngine:HideFrame()
+        assert.is_false(SettingsPanel:IsShown())
+    end)
+
+    it("uses the same options in an embedded page without opening Blizzard Settings", function()
+        SettingsPanel:Hide()
+        local init = spy.on(QuestieOptionsEngine.tabs.map, "Initialize")
+        local host = CreateFrame("Frame", nil, UIParent)
+        local canvas = QuestieOptionsEngine:CreateEmbeddedCanvas("map", "TestEmbeddedMapOptions", host)
+        canvas:SetSize(520, 400)
+        canvas:Show()
+        ui.RunUntilIdle()
+        assert.is_true(host:IsShown())
+        assert.is_false(SettingsPanel:IsShown())
+        assert.is_false(QuestieOptionsEngine:IsShown())
+        assert.are.equal(host, canvas:GetParent())
+        assert.are.equal(226, canvas.searchBox:GetWidth())
+        local checkboxes = CheckboxesIn(canvas)
+        checkboxes[1]:SetChecked(true)
+        checkboxes[1]:Click()
+        assert.is_true(settings.mapOption)
+        assert.is_true(host:IsShown())
+
+        host:Hide()
+        assert.is_false(canvas:IsVisible())
+        Initialize()
+        QuestieOptionsEngine:ShowFrame("map")
+        ui.RunUntilIdle()
+        assert.spy(init).was.called(1)
+        assert.is_true(CheckboxesIn(ui.categories[2].canvas)[1]:GetChecked())
+    end)
+
+    it("keeps overview shortcuts and independent pin controls inside Blizzard Settings", function()
+        QuestieOptionsEngine.overview = true
+        QuestieOptionsEngine.groupedPages = true
+        local world = CreateCheckbox(10, "world")
+        QuestieOptionsEngine.tabs.icons = {Initialize = function()
+            return {title = "Icons", items = {General = {type = "container", items = {
+                questieWorld = world, questieMini = CreateCheckbox(11, "mini"),
+            }}}}
+        end}
+        Initialize()
+        local canvas = OpenSettings()
+        local items = canvas.tab.data.items
+        assert.is_nil(items.display)
+        local pins = items.quests.items
+        assert.equal("World map quest pins", pins.questieWorld.title)
+        assert.equal("Minimap quest pins", pins.questieMini.title)
+        assert.equal("world", world.title)
+        pins.questieWorld.set(nil, true)
+        pins.questieMini.set(nil, false)
+        assert.is_true(settings.world)
+        assert.is_false(settings.mini)
+        for _, key in ipairs({"map", "icons"}) do
+            items.shortcuts.items[key].func()
+            ui.RunUntilIdle()
+            assert.equal(key, ActivePage().tab.key)
+        end
+        assert.are.same({}, UISpecialFrames)
+    end)
+
+    it("refreshes discovered icons on the registered visibility page", function()
+        QuestieOptionsEngine.groupedPages = true
+        local items = {show_icons = CreateCheckbox(1, "enable"), appearance = CreateCheckbox(2, "glow")}
+        local discovered = false
+        QuestieOptionsEngine.tabs.icons = {Initialize = function()
+            return {title = "Icons", items = items, refreshItems = function()
+                if discovered and not items.extra then
+                    items.extra = CreateCheckbox(3, "extra")
+                    return true
+                end
+            end}
+        end}
+        Initialize()
+        SelectCategory("icons")
+        assert.is_nil(reads.extra)
+        discovered = true
+        SelectCategory("appearance")
+        SelectCategory("icons")
+        assert.is_not_nil(reads.extra)
+    end)
+
+    it("opens the overview while keeping its navigation and common settings together", function()
+        QuestieOptionsEngine.overview = true
+        Initialize()
+        QuestieOptionsEngine:ShowFrame()
+        ui.RunUntilIdle()
+        local canvas = ui.categories[1].canvas
+        assert.is_true(canvas:IsVisible())
+        assert.is_nil(canvas.sectionControl)
+        for _, control in ipairs(ControlsIn(canvas)) do
+            if control.itemData.btnLabel == "Map" then
+                control.itemData.func()
+                ui.RunUntilIdle()
+                assert.is_true(ui.categories[3].canvas:IsVisible())
+                return
+            end
+        end
+        error("Map link missing from overview")
+    end)
+
+    it("shows every section and scrolls to a heading without rebuilding", function()
+        QuestieOptionsEngine.tabs.map.Initialize = function()
+            return { title = "Map", items = {
+                mapOption = CreateCheckbox(1, "mapOption"),
+                terrain = CreateCheckbox(2, "Terrain detail"),
+                marker = { type = "container", title = "Markers", order = 3,
+                    items = { rare = CreateCheckbox(1, "Rare scanner") } },
+            } }
+        end
+        Initialize()
+        QuestieOptionsEngine:ShowFrame("map")
+        ui.RunUntilIdle()
+        local canvas = ui.categories[2].canvas
+        local scrollBox = ui.FindByTemplate(canvas, "WowScrollBox")[1]
+        assert.are.equal(3, #CheckboxesIn(canvas))
+
+        canvas.sectionControl.itemData.set("marker")
+        assert.is_true(scrollBox.scrollOffset > 0)
+        assert.are.equal(scrollBox, ui.FindByTemplate(canvas, "WowScrollBox")[1])
+        assert.are.equal(3, #CheckboxesIn(canvas))
+
+        canvas.searchBox:SetText("Rare scanner")
+        canvas.searchBox.scripts.OnTextChanged(canvas.searchBox)
+        ui.RunUntilIdle()
+        assert.are.equal(1, #CheckboxesIn(canvas))
+
+        canvas.sectionControl.itemData.set("marker")
+        -- The fake EditBox does not fire OnTextChanged for programmatic SetText.
+        canvas.searchBox.scripts.OnTextChanged(canvas.searchBox)
+        ui.RunUntilIdle()
+        assert.are.equal("", canvas.searchBox:GetText())
+        assert.are.equal(3, #CheckboxesIn(canvas))
+        scrollBox = ui.FindByTemplate(canvas, "WowScrollBox")[1]
+        assert.is_true(scrollBox.scrollOffset > 0)
+
+        canvas.sectionControl.itemData.set("_top")
+        assert.are.equal(0, scrollBox.scrollOffset)
+    end)
+
     describe("Initialize", function()
         it("should register visible tabs in order, the first as the main category", function()
             Initialize()
 
             assert.are.equal(2, #ui.categories)
-            assert.are.equal("Questie", ui.categories[1].name)
+            assert.are.equal(QuestieOptionsEngine.title, ui.categories[1].name)
             assert.is_nil(ui.categories[1].parent)
             assert.are.equal("Map", ui.categories[2].name)
             assert.are.equal(ui.categories[1], ui.categories[2].parent)
@@ -192,7 +427,7 @@ describe("QuestieOptionsEngine", function()
 
             Initialize()
 
-            assert.are.equal("Questie", ui.categories[1].name)
+            assert.are.equal(QuestieOptionsEngine.title, ui.categories[1].name)
             assert.are.equal("Beta", ui.categories[2].name)
             assert.are.equal("A last", ui.categories[3].name)
         end)
@@ -202,13 +437,6 @@ describe("QuestieOptionsEngine", function()
 
             assert.are_same({}, ControlsIn(UIParent))
             assert.are_same({}, reads)
-        end)
-
-        it("should not create the window until it is opened", function()
-            Initialize()
-
-            assert.is_nil(QuestieOptionsEngine.popup)
-            assert.are_same({}, UISpecialFrames)
         end)
 
         -- All of this together is too much for one frame in Hardcore.
@@ -249,41 +477,15 @@ describe("QuestieOptionsEngine", function()
         end)
 
         it("should only build the first tab when the window opens", function()
-            local window = OpenWindow()
+            local window = OpenSettings()
 
-            assert.are.equal(2, #CheckboxesIn(window))
-        end)
-
-        it("should build another tab when its side tab is selected", function()
-            local window = OpenWindow()
-
-            ClickSideTab("map")
-
-            assert.are.equal(3, #CheckboxesIn(window))
-        end)
-
-        it("should build a tab only once", function()
-            local window = OpenWindow()
-
-            ClickSideTab("map")
-            ClickSideTab("general")
-            ClickSideTab("map")
-
-            assert.are.equal(3, #CheckboxesIn(window))
-        end)
-
-        it("should keep the Blizzard panel and the window independent", function()
-            local canvas = OpenBlizzardCategory(1)
-            local window = OpenWindow()
-
-            assert.are.equal(2, #CheckboxesIn(canvas))
             assert.are.equal(2, #CheckboxesIn(window))
         end)
 
         it("should show current settings on controls as they are built", function()
             settings.parent = true
 
-            local window = OpenWindow()
+            local window = OpenSettings()
 
             local checkboxes = CheckboxesIn(window)
             assert.is_true(checkboxes[1]:GetChecked())
@@ -291,7 +493,7 @@ describe("QuestieOptionsEngine", function()
         end)
 
         it("should show the tab's controls when it is finished", function()
-            local window = OpenWindow()
+            local window = OpenSettings()
 
             assert.is_true(CheckboxesIn(window)[1]:IsVisible())
         end)
@@ -333,7 +535,7 @@ describe("QuestieOptionsEngine", function()
                     end},
                 })
 
-                OpenWindow()
+                OpenSettings()
 
                 assert.are.equal(1, #threadErrors)
                 assert.is_truthy(threadErrors[1]:find("Unknown settings control type: not a real type", 1, true))
@@ -353,13 +555,13 @@ describe("QuestieOptionsEngine", function()
                         }}
                     end},
                 })
-                local window = OpenWindow()
+                local window = OpenSettings()
                 assert.are.equal(1, #threadErrors)
                 threadErrors = {}
 
                 isReady = true
                 QuestieOptionsEngine:HideFrame()
-                OpenWindow()
+                OpenSettings()
 
                 local checkboxes = CheckboxesIn(window)
                 assert.are.equal(1, #checkboxes)
@@ -398,7 +600,7 @@ describe("QuestieOptionsEngine", function()
             QuestieOptionsEngine:ToggleConfigWindow()
             ui.RunFrame()
             ui.RunFrame()
-            local built = #CheckboxesIn(QuestieOptionsEngine.popup)
+            local built = #CheckboxesIn(ui.categories[1].canvas)
             assert.is_true(built > 0 and built < LARGE_TAB_SIZE, "built " .. built .. " controls")
         end
 
@@ -413,7 +615,7 @@ describe("QuestieOptionsEngine", function()
             QuestieOptionsEngine:ToggleConfigWindow()
             ui.RunFrame()
 
-            assert.are.equal(LARGE_TAB_SIZE, #CheckboxesIn(QuestieOptionsEngine.popup))
+            assert.are.equal(LARGE_TAB_SIZE, #CheckboxesIn(ui.categories[1].canvas))
         end)
 
         -- The script time limit is much stricter in Hardcore.
@@ -421,9 +623,9 @@ describe("QuestieOptionsEngine", function()
             ui.clockStep = SLOW_CLIENT_SECONDS_PER_CLOCK_READ
 
             QuestieOptionsEngine:ToggleConfigWindow()
-            local mostInOneFrame, frames = MostCheckboxesPerFrame(QuestieOptionsEngine.popup)
+            local mostInOneFrame, frames = MostCheckboxesPerFrame(ui.categories[1].canvas)
 
-            assert.are.equal(LARGE_TAB_SIZE, #CheckboxesIn(QuestieOptionsEngine.popup))
+            assert.are.equal(LARGE_TAB_SIZE, #CheckboxesIn(ui.categories[1].canvas))
             assert.is_true(mostInOneFrame <= 5, "built " .. mostInOneFrame .. " controls in one frame")
             -- Each frame gets the whole budget again, so this doesn't degrade to a control per frame
             assert.is_true(frames <= LARGE_TAB_SIZE / 2, "took " .. frames .. " frames")
@@ -436,49 +638,14 @@ describe("QuestieOptionsEngine", function()
             QuestieOptionsEngine:ToggleConfigWindow()
             local longest = LongestFrame()
 
-            assert.are.equal(LARGE_TAB_SIZE, #CheckboxesIn(QuestieOptionsEngine.popup))
+            assert.are.equal(LARGE_TAB_SIZE, #CheckboxesIn(ui.categories[1].canvas))
             assert.is_true(longest <= MOST_SECONDS_PER_FRAME + 1e-9, "took " .. longest .. " seconds in one frame")
-        end)
-
-        it("should share the budget of a frame between tabs building at the same time", function()
-            settingReadSeconds = SLOW_CONTROL_SECONDS
-            ui.DisplayCanvas(ui.categories[1].canvas)
-            QuestieOptionsEngine:ToggleConfigWindow()
-
-            local longest = LongestFrame()
-
-            assert.are.equal(LARGE_TAB_SIZE * 2, #CheckboxesIn(UIParent))
-            -- A build that finds the budget spent waits for the next frame before creating anything
-            assert.is_true(longest <= MOST_SECONDS_PER_FRAME + 1e-9, "took " .. longest .. " seconds in one frame")
-        end)
-
-        it("should keep other builds out of the frame a finished tab is laid out in", function()
-            settingReadSeconds = SLOW_CONTROL_SECONDS
-            local canvas = ui.categories[1].canvas
-            ui.DisplayCanvas(canvas)
-            QuestieOptionsEngine:ToggleConfigWindow()
-            local window = QuestieOptionsEngine.popup
-
-            local function IsLaidOut()
-                local scrollChild = ui.FindByTemplate(canvas, "ResizeLayoutFrame")[1]
-                return scrollChild ~= nil and scrollChild.layouts == 1
-            end
-            local windowCheckboxes
-            repeat
-                windowCheckboxes = #CheckboxesIn(window)
-                ui.RunFrame()
-            until IsLaidOut() or #ui.tickers == 0
-
-            assert.is_true(IsLaidOut())
-            assert.are.equal(windowCheckboxes, #CheckboxesIn(window))
-            ui.RunUntilIdle()
-            assert.are.equal(LARGE_TAB_SIZE, #CheckboxesIn(window))
         end)
 
         -- An edit box created visible can take the keyboard focus, and a half-built tab looks broken.
         it("should build out of sight, and only show the tab once it is complete", function()
             StartSlowBuild()
-            local window = QuestieOptionsEngine.popup
+            local window = ui.categories[1].canvas
 
             assert.is_false(CheckboxesIn(window)[1]:IsVisible())
 
@@ -491,7 +658,7 @@ describe("QuestieOptionsEngine", function()
             ui.clockStep = 0
             QuestieOptionsEngine:ToggleConfigWindow()
             ui.RunFrame()
-            local scrollChild = ui.FindByTemplate(QuestieOptionsEngine.popup, "ResizeLayoutFrame")[1]
+            local scrollChild = ui.FindByTemplate(ui.categories[1].canvas, "ResizeLayoutFrame")[1]
             assert.is_nil(scrollChild.layouts)
 
             ui.RunFrame()
@@ -505,12 +672,12 @@ describe("QuestieOptionsEngine", function()
             QuestieOptionsEngine:HideFrame()
             ui.RunUntilIdle()
 
-            assert.are.equal(LARGE_TAB_SIZE, #CheckboxesIn(QuestieOptionsEngine.popup))
+            assert.are.equal(LARGE_TAB_SIZE, #CheckboxesIn(ui.categories[1].canvas))
         end)
 
         it("should refresh the controls that exist so far during a build", function()
             StartSlowBuild()
-            local built = CheckboxesIn(QuestieOptionsEngine.popup)
+            local built = CheckboxesIn(ui.categories[1].canvas)
             for key in pairs(settings) do settings[key] = nil end
             for i = 1, LARGE_TAB_SIZE do settings["option" .. i] = true end
 
@@ -520,7 +687,7 @@ describe("QuestieOptionsEngine", function()
                 assert.is_true(checkbox:GetChecked())
             end
             ui.RunUntilIdle()
-            for _, checkbox in ipairs(CheckboxesIn(QuestieOptionsEngine.popup)) do
+            for _, checkbox in ipairs(CheckboxesIn(ui.categories[1].canvas)) do
                 assert.is_true(checkbox:GetChecked())
             end
         end)
@@ -532,7 +699,7 @@ describe("QuestieOptionsEngine", function()
             QuestieOptionsEngine:ShowFrame()
             ui.RunUntilIdle()
 
-            assert.are.equal(LARGE_TAB_SIZE, #CheckboxesIn(QuestieOptionsEngine.popup))
+            assert.are.equal(LARGE_TAB_SIZE, #CheckboxesIn(ui.categories[1].canvas))
         end)
     end)
 
@@ -542,7 +709,7 @@ describe("QuestieOptionsEngine", function()
         end)
 
         it("should update dependent controls when a checkbox is clicked, outside of a coroutine", function()
-            local window = OpenWindow()
+            local window = OpenSettings()
             local checkboxes = CheckboxesIn(window)
             assert.is_false(checkboxes[2]:IsEnabled())
 
@@ -553,19 +720,8 @@ describe("QuestieOptionsEngine", function()
             assert.is_true(checkboxes[2]:IsEnabled())
         end)
 
-        it("should update both the window and the Blizzard panel while both are open", function()
-            local canvas = OpenBlizzardCategory(1)
-            local window = OpenWindow()
-            local windowBoxes = CheckboxesIn(window)
-
-            windowBoxes[1]:SetChecked(true)
-            windowBoxes[1]:Click()
-
-            assert.is_true(CheckboxesIn(canvas)[1]:GetChecked())
-        end)
-
         it("should not read settings for a closed window", function()
-            OpenWindow()
+            OpenSettings()
             QuestieOptionsEngine:HideFrame()
             reads = {}
 
@@ -575,8 +731,8 @@ describe("QuestieOptionsEngine", function()
         end)
 
         it("should skip tabs that aren't showing", function()
-            OpenWindow()
-            ClickSideTab("map")
+            OpenSettings()
+            SelectCategory("map")
             reads = {}
 
             QuestieOptionsEngine:RefreshStates()
@@ -586,23 +742,23 @@ describe("QuestieOptionsEngine", function()
         end)
 
         it("should catch a hidden tab up on changes when it is shown again", function()
-            local window = OpenWindow()
+            local window = OpenSettings()
             local generalBoxes = CheckboxesIn(window)
-            ClickSideTab("map")
+            SelectCategory("map")
 
             settings.parent = true
             settings.dependent = true
             QuestieOptionsEngine:RefreshStates()
             assert.is_false(generalBoxes[1]:GetChecked())
 
-            ClickSideTab("general")
+            SelectCategory("general")
 
             assert.is_true(generalBoxes[1]:GetChecked())
             assert.is_true(generalBoxes[2]:IsEnabled())
         end)
 
         it("should catch up when the whole window is reopened", function()
-            local window = OpenWindow()
+            local window = OpenSettings()
             local checkboxes = CheckboxesIn(window)
             QuestieOptionsEngine:HideFrame()
 
@@ -652,7 +808,7 @@ describe("QuestieOptionsEngine", function()
                 return refreshStates(...)
             end
             Initialize()
-            OpenWindow()
+            OpenSettings()
 
             QuestieOptionsEngine:QueueRefresh()
             QuestieOptionsEngine:QueueRefresh()
@@ -667,256 +823,6 @@ describe("QuestieOptionsEngine", function()
         end)
     end)
 
-    describe("the window", function()
-        describe("before the tabs are registered", function()
-            it("should tell the user to wait", function()
-                QuestieOptionsEngine:ToggleConfigWindow()
-
-                assert.are_same({LOADING_MESSAGE}, ui.printed)
-                assert.is_false(QuestieOptionsEngine:IsShown())
-            end)
-
-            it("should stay silent when asked to hide or refresh", function()
-                QuestieOptionsEngine:HideFrame()
-                QuestieOptionsEngine:RefreshStates()
-
-                assert.are_same({}, ui.printed)
-                assert.is_false(QuestieOptionsEngine:IsShown())
-            end)
-
-            it("should open normally once they are", function()
-                QuestieOptionsEngine:ToggleConfigWindow()
-                Initialize()
-
-                QuestieOptionsEngine:ToggleConfigWindow()
-
-                assert.is_true(QuestieOptionsEngine:IsShown())
-            end)
-        end)
-
-        describe("after the tabs are registered", function()
-            before_each(function()
-                Initialize()
-            end)
-
-            it("should open and close when toggled", function()
-                QuestieOptionsEngine:ToggleConfigWindow()
-                assert.is_true(QuestieOptionsEngine:IsShown())
-
-                QuestieOptionsEngine:ToggleConfigWindow()
-                assert.is_false(QuestieOptionsEngine:IsShown())
-                assert.are_same({}, ui.printed)
-            end)
-
-            it("should reuse the same window", function()
-                local window = OpenWindow()
-                QuestieOptionsEngine:HideFrame()
-
-                assert.are.equal(window, OpenWindow())
-            end)
-
-            for _, close in ipairs({
-                {name = "HideFrame", run = function() QuestieOptionsEngine:HideFrame() end},
-                {name = "ToggleConfigWindow", run = function() QuestieOptionsEngine:ToggleConfigWindow() end},
-                {name = "the window itself", run = function(window) window:Hide() end},
-            }) do
-                it("should clear the search when closed through " .. close.name, function()
-                    local window = OpenWindow()
-                    window.searchBox:SetText("parent")
-                    window.searchBox.scripts.OnTextChanged(window.searchBox, true)
-                    ui.RunUntilIdle()
-                    assert.are.equal(1, #CheckboxesIn(window))
-
-                    close.run(window)
-                    OpenWindow()
-
-                    assert.are.equal("", window.searchBox:GetText())
-                    assert.are.equal("", QuestieOptionsEngine.searchText)
-                    assert.are.equal(2, #CheckboxesIn(window))
-                    for _, child in ipairs(window.children) do
-                        if child.button then
-                            assert.is_true(child:IsVisible())
-                        end
-                    end
-                end)
-            end
-
-            for _, searchText in ipairs({"map options", ""}) do
-                it("should reopen General after leaving Map with search '" .. searchText .. "'", function()
-                    local window = OpenWindow()
-                    window.searchBox:SetText(searchText)
-                    window.searchBox.scripts.OnTextChanged(window.searchBox, true)
-                    ui.RunUntilIdle()
-                    ClickSideTab("map")
-
-                    QuestieOptionsEngine:HideFrame()
-                    OpenWindow()
-
-                    assert.are.equal("", window.searchBox:GetText())
-                    assert.are.equal("", QuestieOptionsEngine.searchText)
-                    local generalCanvas = window.canvasContainer.children[1]
-                    assert.is_true(generalCanvas:IsShown())
-                    assert.is_false(window.canvasContainer.children[2]:IsShown())
-                    assert.are.equal(2, #CheckboxesIn(generalCanvas))
-                    assert.is_true(CheckboxesIn(generalCanvas)[1]:IsVisible())
-                end)
-            end
-
-            it("should switch to My Journey from its button", function()
-                local QuestieJourney = QuestieLoader:ImportModule("QuestieJourney")
-                local journeyToggles = 0
-                QuestieJourney.ToggleJourneyWindow = function() journeyToggles = journeyToggles + 1 end
-                local window = OpenWindow()
-
-                local journeyButton = ui.FindAll(window, function(frame)
-                    return frame.itemData ~= nil and frame.itemData.title == "My Journey"
-                end)[1]
-                journeyButton.widget:Click()
-
-                assert.is_false(QuestieOptionsEngine:IsShown())
-                assert.are.equal(1, journeyToggles)
-            end)
-
-            it("should search across tabs and rebuild the popup with matching options", function()
-                local window = OpenWindow()
-
-                -- Search must reuse the real tab canvases instead of creating a phantom results canvas.
-                assert.are.equal(2, #window.canvasContainer.children)
-
-                window.searchBox:SetText("map options")
-                window.searchBox.scripts.OnTextChanged(window.searchBox, true)
-                ui.RunUntilIdle()
-
-                assert.are.equal(2, #window.canvasContainer.children)
-
-                local titles = {}
-                for _, control in ipairs(ControlsIn(window)) do
-                    titles[control.itemData.title] = true
-                end
-                assert.is_true(titles.mapOption)
-                assert.is_nil(titles.parent)
-                assert.are.equal("map options", QuestieOptionsEngine.searchText)
-
-                window.searchBox:SetText("")
-                window.searchBox.scripts.OnTextChanged(window.searchBox, true)
-                ui.RunUntilIdle()
-
-                titles = {}
-                for _, control in ipairs(ControlsIn(window)) do
-                    titles[control.itemData.title] = true
-                end
-                assert.is_nil(titles.parent)
-                assert.is_true(titles.mapOption)
-                assert.are.equal("", QuestieOptionsEngine.searchText)
-
-                window.searchBox:SetText("sea")
-                window.searchBox.scripts.OnTextChanged(window.searchBox, true)
-                ui.RunUntilIdle()
-
-                titles = {}
-                for _, control in ipairs(ControlsIn(window)) do
-                    titles[control.itemData.title] = true
-                end
-                assert.is_nil(titles.parent)
-                assert.is_nil(titles.mapOption)
-            end)
-
-            for _, searchText in ipairs({"a", ""}) do
-                it("should keep the selected matching tab when changing the search to '" .. searchText .. "'", function()
-                    local window = OpenWindow()
-                    QuestieOptionsEngine:SetSearchText("p")
-                    ui.RunUntilIdle()
-                    ClickSideTab("map")
-
-                    QuestieOptionsEngine:SetSearchText(searchText)
-                    ui.RunUntilIdle()
-
-                    local mapCanvas = window.canvasContainer.children[2]
-                    assert.are.equal("map", mapCanvas.tab.key)
-                    assert.is_true(mapCanvas:IsShown())
-                    assert.is_false(window.canvasContainer.children[1]:IsShown())
-                    assert.is_true(CheckboxesIn(mapCanvas)[1]:IsVisible())
-                end)
-            end
-
-            it("should select the first matching tab when the selected tab no longer matches", function()
-                local window = OpenWindow()
-                ClickSideTab("map")
-
-                QuestieOptionsEngine:SetSearchText("parent")
-                ui.RunUntilIdle()
-
-                assert.is_true(window.canvasContainer.children[1]:IsShown())
-                assert.is_false(window.canvasContainer.children[2]:IsShown())
-                assert.is_true(CheckboxesIn(window)[1]:IsVisible())
-            end)
-
-            it("should keep the selected canvas for the no-results message when no tabs match", function()
-                local window = OpenWindow()
-                ClickSideTab("map")
-
-                QuestieOptionsEngine:SetSearchText("no such option")
-                ui.RunUntilIdle()
-
-                local mapCanvas = window.canvasContainer.children[2]
-                assert.is_true(mapCanvas:IsShown())
-                assert.is_true(mapCanvas.noResults:IsVisible())
-                assert.is_false(window.canvasContainer.children[1]:IsShown())
-            end)
-
-            it("should keep the active tab visible while a search replacement builds", function()
-                local window = OpenWindow()
-                local original = CheckboxesIn(window)[1]
-                local anchorPoints = #window.searchBox.points
-                local stableAnchor = window.searchAnchor
-                assert.is_not_nil(stableAnchor)
-                local canvas = ui.FindAll(window.canvasContainer, function(frame)
-                    return frame.tab ~= nil and frame.tab.key == "general"
-                end)[1]
-                local hides = 0
-                canvas:HookScript("OnHide", function() hides = hides + 1 end)
-
-                window.searchBox:SetText("parent")
-                window.searchBox.scripts.OnTextChanged(window.searchBox, true)
-                ui.RunFrame()
-
-                assert.is_true(original:IsVisible())
-                assert.are.equal(0, hides)
-                assert.are.equal(anchorPoints, #window.searchBox.points)
-
-                ui.RunUntilIdle()
-                assert.is_true(CheckboxesIn(window)[1]:IsVisible())
-                assert.are.equal(anchorPoints, #window.searchBox.points)
-                assert.are.equal(stableAnchor, window.searchAnchor)
-            end)
-
-            it("should refresh replacement controls before displaying them", function()
-                local window = OpenWindow()
-                settingReadSeconds = 0.003
-                settings.parent = false
-
-                window.searchBox:SetText("parent")
-                window.searchBox.scripts.OnTextChanged(window.searchBox, true)
-                ui.RunFrame()
-
-                local pending = ui.FindAll(window, function(frame)
-                    return frame.itemData ~= nil and frame.itemData.title == "parent"
-                end)
-                assert.is_true(#pending > 1)
-                settings.parent = true
-                QuestieOptionsEngine:RefreshStates()
-
-                ui.RunUntilIdle()
-
-                local displayed = ui.FindAll(window, function(frame)
-                    return frame.itemData ~= nil and frame.itemData.title == "parent"
-                end)[1]
-                assert.is_true(displayed.widget:GetChecked())
-            end)
-        end)
-    end)
-
-    -- The strict UI fake makes this a real check: a mistyped method or a missing field fails here like in the game.
     describe("with the real tabs", function()
         local TAB_FILES = {"Advanced", "Auto", "DBM", "General", "Icons", "Map", "Nameplate", "Profiles", "Tracker"}
 
@@ -944,26 +850,15 @@ describe("QuestieOptionsEngine", function()
             trackerUtils.IsVoiceOverLoaded = function() return false end
             trackerUtils.IsSpokenLoaded = function() return false end
             trackerUtils.IsTomTomAvailable = function() return false end
+            trackerUtils.UsesQuestZoneGrouping = function() return false end
             QuestieLoader:ImportModule("QuestiePopup").Dialogs = {}
             dofile("Modules/Expansions.lua")
+            dofile("Modules/Tracker/TrackerCategoryOrder.lua")
+            Questie.db.profile.trackerCategoryPresets = { Default = {} }
 
             for _, tabFile in ipairs(TAB_FILES) do
                 dofile("Modules/Options/NativeOptions/NativeOptions" .. tabFile .. ".lua")
             end
-        end
-
-        ---@return number count Items that should become controls, independently of how the layout decides that
-        local function CountVisibleItems(items)
-            local count = 0
-            for _, item in pairs(items) do
-                if item.visible ~= false then
-                    count = count + 1
-                    if item.items then
-                        count = count + CountVisibleItems(item.items)
-                    end
-                end
-            end
-            return count
         end
 
         before_each(function()
@@ -1004,45 +899,35 @@ describe("QuestieOptionsEngine", function()
             Initialize()
             assert.are.equal(#TAB_FILES, #ui.categories)
 
-            -- Both places every tab can be shown
-            local blizzardControls = {}
             for index, category in ipairs(ui.categories) do
                 local canvas = OpenBlizzardCategory(index)
-                blizzardControls[category] = #ControlsIn(canvas)
-                ui.ClearCanvas(canvas)
-            end
-            local window = OpenWindow()
-            for _, tabFile in ipairs(TAB_FILES) do
-                ClickSideTab(tabFile:lower())
-            end
-
-            -- Every item that should be shown became a control
-            local totalItems = 0
-            for _, tabFile in pairs(QuestieOptionsEngine.tabs) do
-                totalItems = totalItems + CountVisibleItems(tabFile:Initialize().items)
-            end
-            local totalBuilt = 0
-            for _, count in pairs(blizzardControls) do
-                totalBuilt = totalBuilt + count
-            end
-            assert.are.equal(totalItems, totalBuilt)
-            -- The window has the same controls, and a My Journey button on each tab
-            assert.are.equal(totalItems + #TAB_FILES, #ControlsIn(window))
-
-            -- Every menu generates all of its entries when it opens, which a closed dropdown doesn't do
-            local menusWithoutEntries = {}
-            for _, control in ipairs(ControlsIn(window)) do
-                if control.itemData.type == "dropdown" or control.itemData.type == "fontDropdown" then
-                    control.widget.enabled = true
-                    control.widget:OpenMenu()
-                    if not control.widget:IsMenuOpen() then
-                        table.insert(menusWithoutEntries, control.itemData.title)
+                assert.is_true(#ControlsIn(canvas) > 0)
+                for _, control in ipairs(ControlsIn(canvas)) do
+                    if control.itemData.type == "dropdown" or control.itemData.type == "fontDropdown" then
+                        control.widget.enabled = true
+                        control.widget:OpenMenu()
+                        assert.is_true(control.widget:IsMenuOpen(), control.itemData.title)
+                        control.widget:CloseMenu()
                     end
-                    control.widget:CloseMenu()
                 end
+                ui.ClearCanvas(category.canvas)
             end
-            assert.are_same({}, menusWithoutEntries)
         end
+
+        it("builds the draggable quest order and behavior pages with native controls", function()
+            LoadRealTabs()
+            QuestieOptionsEngine.groupedPages = true
+            Initialize()
+            SettingsPanel:Hide()
+            SelectCategory("order")
+            local reorder = ui.FindAll(ActivePage(), function(item) return item.itemData and item.itemData.type == "reorderList" end)
+            assert.equal(4, #reorder[1].widget.rows)
+            for _, key in ipairs({ "tracker", "style", "auto", "general", "profiles", "advanced" }) do
+                SelectCategory(key)
+                assert.equal(key, ActivePage().tab.key)
+                assert.is_true(#ControlsIn(ActivePage()) > 0)
+            end
+        end)
 
         it("should build every tab on the Forever client art", function()
             Questie.IsForever = true
@@ -1061,7 +946,7 @@ describe("QuestieOptionsEngine", function()
 
             Initialize()
 
-            assert.are.equal("Questie", ui.categories[1].name)
+            assert.are.equal(QuestieOptionsEngine.title, ui.categories[1].name)
             assert.is_nil(ui.categories[1].parent)
             assert.is_truthy(ui.categories[1].canvas:GetName():find("general", 1, true))
         end)

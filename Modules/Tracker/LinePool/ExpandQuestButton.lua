@@ -48,7 +48,13 @@ function ExpandQuestButton.New(index, parent)
     expandQuest:EnableMouse(true)
     expandQuest:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 
-    expandQuest:SetScript("OnClick", function(self)
+    expandQuest:SetScript("OnClick", function(self, mouseButton)
+        if self.onToggleSources then
+            if mouseButton == "LeftButton" then
+                self.onToggleSources()
+            end
+            return
+        end
         if self.mode == 1 then
             self:SetMode(0)
             Questie.Debug(Questie.DEBUG_DEVELOP, "[TrackerLine:expandQuest] - Minimize")

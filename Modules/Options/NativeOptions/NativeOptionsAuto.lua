@@ -38,7 +38,7 @@ function QuestieOptionsEngine.tabs.auto:Initialize()
                         type = "checkbox",
                         order = 1.1,
                         title = "Auto Complete Quests",
-                        tooltip = "If checked, Questie will automatically hand in finished quests when talking to NPCs.",
+                        tooltip = "If checked, DeV’s Quest Tracker will automatically hand in finished quests when talking to NPCs.",
                         width = "full",
                         get = function() return Questie.db.profile.autocomplete end,
                         set = function(_, value)
@@ -57,7 +57,7 @@ function QuestieOptionsEngine.tabs.auto:Initialize()
                         type = "checkbox",
                         order = 2.1,
                         title = "Auto Accept Quests",
-                        tooltip = "If checked, Questie will automatically accept quest dialogs when they appear, depending on the rules below.",
+                        tooltip = "If checked, DeV’s Quest Tracker will automatically accept quest dialogs when they appear, depending on the rules below.",
                         width = "full",
                         get = function() return Questie.db.profile.autoAccept.enabled end,
                         set = function(_, value)
@@ -286,7 +286,7 @@ function QuestieOptionsEngine.tabs.auto:Initialize()
                 type = "text",
                 order = 4,
                 title = "",
-                description = "Further Auto customization is coming in a future Questie update.",
+                description = "Further Auto customization is coming in a future DeV’s Quest Tracker update.",
                 width = "full",
                 descriptionAlign = "CENTER",
             },

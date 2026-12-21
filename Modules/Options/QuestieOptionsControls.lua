@@ -1234,6 +1234,132 @@ local function _CreateSpacer(control)
 end
 
 -------------------------
+-- Reorder list
+-------------------------
+
+local REORDER_ROW_HEIGHT, REORDER_STRIDE, REORDER_PADDING = 26, 30, 5
+local REORDER_INACTIVE = {0.16, 0.12, 0.07, 0.92}
+local REORDER_ACTIVE = {0.34, 0.24, 0.09, 1}
+
+local function _PlaceReorderRow(row, box, offset)
+    row.offset = offset
+    row:ClearAllPoints()
+    row:SetPoint("TOPLEFT", box, "TOPLEFT", REORDER_PADDING, -REORDER_PADDING - offset)
+    row:SetPoint("RIGHT", box, "RIGHT", -REORDER_PADDING, 0)
+end
+
+local function _RefreshReorderList(control, item, enabled)
+    local box = control.widget
+    if box.dragging then return end
+    box.order = item.get()
+    local options = _GetDropdownOptions(item)
+    for i, row in ipairs(box.rows) do
+        row:SetEnabled(enabled)
+        row.label:SetText(options[box.order[i]])
+        _PlaceReorderRow(row, box, (i - 1) * REORDER_STRIDE)
+    end
+end
+
+local function _CreateReorderList(control, _, item)
+    local initialOrder = item.get()
+    control:SetHeight(26 + #initialOrder * REORDER_STRIDE + REORDER_PADDING)
+    local title = control:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    title:SetPoint("TOPLEFT", control, "TOPLEFT", 4, -2)
+    title:SetText(item.title)
+    control.titleFrame = title
+
+    local box = CreateFrame("Frame", nil, control, "BackdropTemplate")
+    box:SetPoint("TOPLEFT", control, "TOPLEFT", 4, -22)
+    box:SetPoint("BOTTOMRIGHT", control, "BOTTOMRIGHT", -4, 0)
+    box:SetBackdrop({bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1})
+    box:SetBackdropColor(0.03, 0.02, 0.01, 0.84)
+    box:SetBackdropBorderColor(0.64, 0.46, 0.22, 0.8)
+    control.widget = box
+    box.rows = {}
+
+    local function cursorOffset(state)
+        local _, cursorY = GetCursorPosition()
+        return box:GetTop() - cursorY / box:GetEffectiveScale() - state.grabOffset
+    end
+
+    local function update(_, elapsed)
+        local state = box.dragging
+        local offset = math.max(0, math.min((#box.rows - 1) * REORDER_STRIDE, cursorOffset(state)))
+        local destination = math.floor(offset / REORDER_STRIDE + 0.5) + 1
+        state.destination = destination
+        _PlaceReorderRow(state.row, box, offset)
+        for i, row in ipairs(box.rows) do
+            if row ~= state.row then
+                local slot = i
+                if i > state.source and i <= destination then
+                    slot = i - 1
+                elseif i < state.source and i >= destination then
+                    slot = i + 1
+                end
+                local delta = (slot - 1) * REORDER_STRIDE - row.offset
+                if delta ~= 0 then
+                    local step = math.abs(delta) < 0.25 and delta or delta * math.min(1, elapsed / 0.065)
+                    _PlaceReorderRow(row, box, row.offset + step)
+                end
+            end
+        end
+    end
+
+    local function finish(commit)
+        local state = box.dragging
+        if not state then return end
+        if commit then update(box, 0) end
+        box.dragging = nil
+        box:SetScript("OnUpdate", nil)
+        state.row:SetFrameLevel(box:GetFrameLevel() + 1)
+        state.row.background:SetColorTexture(unpack(REORDER_INACTIVE))
+        if commit and state.source ~= state.destination then
+            local order = {unpack(box.order)}
+            table.insert(order, state.destination, table.remove(order, state.source))
+            item.set(order)
+        end
+        _RefreshReorderList(control, item, _IsItemEnabled(item))
+    end
+
+    for i in ipairs(initialOrder) do
+        local row = CreateFrame("Button", nil, box)
+        row:SetHeight(REORDER_ROW_HEIGHT)
+        row:SetFrameLevel(box:GetFrameLevel() + 1)
+        row:RegisterForDrag("LeftButton")
+        row.background = row:CreateTexture(nil, "BACKGROUND")
+        row.background:SetAllPoints()
+        row.background:SetColorTexture(unpack(REORDER_INACTIVE))
+        local highlight = row:CreateTexture(nil, "HIGHLIGHT")
+        highlight:SetAllPoints()
+        highlight:SetColorTexture(1, 0.79, 0.45, 0.12)
+        for grip = -1, 1 do
+            local line = row:CreateTexture(nil, "ARTWORK")
+            line:SetSize(12, 1)
+            line:SetPoint("LEFT", row, "LEFT", 8, grip * 4)
+            line:SetColorTexture(0.87, 0.69, 0.39, 0.9)
+        end
+        row.label = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        row.label:SetPoint("LEFT", row, "LEFT", 30, 0)
+        row:SetScript("OnDragStart", function(self)
+            if not _IsItemEnabled(item) then return end
+            local _, cursorY = GetCursorPosition()
+            local grabOffset = box:GetTop() - cursorY / box:GetEffectiveScale() - self.offset
+            box.dragging = {row = self, source = i, destination = i, grabOffset = grabOffset}
+            self:SetFrameLevel(box:GetFrameLevel() + 2)
+            self.background:SetColorTexture(unpack(REORDER_ACTIVE))
+            GameTooltip:Hide()
+            box:SetScript("OnUpdate", update)
+        end)
+        row:SetScript("OnDragStop", function()
+            finish(box:IsMouseOver() and _IsItemEnabled(item))
+        end)
+        _ApplyTooltip(row, item, "ANCHOR_RIGHT", 4, 0)
+        box.rows[i] = row
+    end
+    box:SetScript("OnHide", function() finish(false) end)
+end
+
+-------------------------
 -- Public functions
 -------------------------
 
@@ -1256,6 +1382,7 @@ local CONTROL_TYPES = {
     soundButton = {minHeight = 40, Create = _CreateSoundButton},
     colorPicker = {minHeight = 40, Create = _CreateColorPicker, Refresh = _RefreshColorPicker},
     textbox = {minHeight = 50, Create = _CreateTextbox, Refresh = _RefreshTextbox},
+    reorderList = {minHeight = 20, Create = _CreateReorderList, Refresh = _RefreshReorderList},
     spacer = {minHeight = 16, Create = _CreateSpacer},
 }
 

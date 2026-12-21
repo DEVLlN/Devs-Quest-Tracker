@@ -29,9 +29,85 @@ QuestieOptionsEngine.tabs.tracker = { ... }
 
 local SharedMedia = LibStub("LibSharedMedia-3.0")
 
+---@type TrackerCategoryOrder
+local TrackerCategoryOrder = QuestieLoader:ImportModule("TrackerCategoryOrder")
+
+local sortModes = {
+    distance = { list = "byProximity", zone = "byZonePlayerProximity", forward = "Nearest first", reverse = "Farthest first" },
+    level = { list = "byLevel", zone = "byZone", forward = "Lowest first", reverse = "Highest first" },
+    progress = { list = "byComplete", forward = "Most first", reverse = "Least first" },
+    accepted = { list = "byLatest", forward = "Newest first", reverse = "Oldest first" },
+}
+
+local function _TrackerEnabled()
+    return Questie.db.profile.trackerEnabled
+end
+
+local function _Grouping()
+    return TrackerUtils.UsesQuestZoneGrouping() and "zone" or "list"
+end
+
+local function _SortKey()
+    local current = Questie.db.profile.trackerSortObjectives or "byZone"
+    local base = current:gsub("Reversed$", "")
+    for key, mode in pairs(sortModes) do
+        if base == mode.list or base == mode.zone then return key end
+    end
+    return "distance"
+end
+
+local function _SetSort(group, key, direction)
+    local base = sortModes[key][group] or sortModes.distance[group]
+    if direction == "reverse" and base ~= "byZone" then base = base .. "Reversed" end
+    Questie.db.profile.trackerSortObjectives = base
+    QuestieTracker:Update()
+end
+
+local function _VisibilityOption(context, title, order)
+    local hideKey = "hideTrackerIn" .. context
+    local minimizeKey = "minimizeTrackerIn" .. context
+    return {
+        type = "dropdown", title = title, order = order, width = "half",
+        options = { show = "Show", minimize = "Minimize", hide = "Hide" },
+        sortOrder = { "show", "minimize", "hide" },
+        enabled = _TrackerEnabled,
+        get = function()
+            local profile = Questie.db.profile
+            return profile[hideKey] and "hide" or profile[minimizeKey] and "minimize" or "show"
+        end,
+        set = function(value)
+            local profile = Questie.db.profile
+            local hide = QuestieTracker["OnHideIn" .. context .. "Changed"]
+            local minimize = QuestieTracker["OnMinimizeIn" .. context .. "Changed"]
+            profile[hideKey], profile[minimizeKey] = value == "hide", value == "minimize"
+            if value == "minimize" then
+                hide(false)
+                minimize(true)
+            else
+                minimize(false)
+                hide(value == "hide")
+            end
+        end,
+    }
+end
+
+local selectedCategoryPreset
+
+local function _RefreshCategoryOrder()
+    QuestieCombatQueue:Queue(function() QuestieTracker:Update() end)
+    QuestieOptionsEngine:QueueRefresh()
+end
+
+local function _CategoryPresetOptions()
+    local options = {}
+    for name in pairs(Questie.db.profile.trackerCategoryPresets) do
+        options[name] = name
+    end
+    return options
+end
+
 local _GetShortcuts
 local _GetObjectiveColors
-local _GetObjectiveSortOptions
 local _GetGrowthDirections
 
 ---Toggle tracker visibility based on a condition
@@ -86,8 +162,8 @@ local function debounceFadeTicker()
 end
 
 function QuestieOptionsEngine.tabs.tracker:Initialize()
-    return {
-        title = "Tracker",
+    local tab = {
+        title = "Quest Tracker",
         subtitle = "Tracker Options",
         order = 2,
         icon = 132212,
@@ -96,7 +172,7 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                 type = "checkbox",
                 order = 1,
                 title = "Enable Tracker",
-                tooltip = "Enabling the Tracker will replace the default Blizzard Quest Tracker with the Questie Tracker.\n\nNOTE: Changing this setting will reload the UI.",
+                tooltip = "Enabling the Tracker will replace the default Blizzard Quest Tracker with the DeV’s Quest Tracker Tracker.\n\nNOTE: Changing this setting will reload the UI.",
                 width = "half",
                 enabled = function() return not InCombatLockdown() end,
                 get = function() return Questie.db.profile.trackerEnabled end,
@@ -113,7 +189,7 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                 order = 2,
                 title = "Reset Tracker",
                 btnLabel = "Reset Tracker",
-                tooltip = "If the Questie Tracker is stuck offscreen or lost, you can reset it's location to the center of the screen with this button.",
+                tooltip = "If the DeV’s Quest Tracker Tracker is stuck offscreen or lost, you can reset it's location to the center of the screen with this button.",
                 width = "half",
                 align = "LEFT",
                 enabled = function() return Questie.db.profile.trackerEnabled and not InCombatLockdown() end,
@@ -144,7 +220,7 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                         type = "checkbox",
                         order = 1,
                         title = "Auto Track Quests",
-                        tooltip = "This is the same as \"Enable Automatic Quest Tracking\" in the Blizzard Interface Options. If checked, the Questie Tracker will automatically track all Quests in your Quest Log. Disabling this option will untrack all Quests. You will have to manually select which Quests to track.\n\nNOTE: \"Show Complete Quests\" is disabled while this option is not being used.",
+                        tooltip = "This is the same as \"Enable Automatic Quest Tracking\" in the Blizzard Interface Options. If checked, the DeV’s Quest Tracker Tracker will automatically track all Quests in your Quest Log. Disabling this option will untrack all Quests. You will have to manually select which Quests to track.\n\nNOTE: \"Show Complete Quests\" is disabled while this option is not being used.",
                         width = "half",
                         enabled = function() return Questie.db.profile.trackerEnabled end,
                         get = function() return Questie.db.profile.autoTrackQuests end,
@@ -183,29 +259,52 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                             Questie.db.profile.trackerAutoPinTrackedQuests = value
                         end,
                     },
-                    groupCompletedQuests = {
-                        type = "checkbox",
-                        order = 1.2,
-                        title = "Group Completed Quests",
-                        tooltip = "Groups completed tracked quests below Pinned Quests.",
-                        width = "half",
-                        enabled = function() return Questie.db.profile.trackerEnabled end,
-                        get = function() return Questie.db.profile.trackerGroupCompletedQuests end,
-                        set = function(_, value)
-                            Questie.db.profile.trackerGroupCompletedQuests = value
-                            QuestieTracker:Update()
-                        end,
-                    },
                     showQuestLevels = {
                         type = "checkbox",
                         order = 2,
                         title = "Show Quest Level",
-                        tooltip = "If checked, the Quest Level Tags for Quest Titles will show in the Questie Tracker.",
+                        tooltip = "If checked, the Quest Level Tags for Quest Titles will show in the DeV’s Quest Tracker Tracker.",
                         width = "half",
                         enabled = function() return Questie.db.profile.trackerEnabled end,
                         get = function() return Questie.db.profile.trackerShowQuestLevel end,
                         set = function(_, value)
                             Questie.db.profile.trackerShowQuestLevel = value
+                            QuestieTracker:Update()
+                        end,
+                    },
+                    betaCounts = {
+                        type = "checkbox", order = 2.31, title = "Quest counts on group headers",
+                        width = "half", visible = Questie.IsForever == true,
+                        get = function() return Questie.db.profile.betaCounts == true end,
+                        set = function(_, value)
+                            Questie.db.profile.betaCounts = value
+                            QuestieTracker:Update()
+                        end,
+                    },
+                    betaDifficulty = {
+                        type = "checkbox", order = 2.32, title = "Quest difficulty tags",
+                        width = "half", visible = Questie.IsForever == true,
+                        get = function() return Questie.db.profile.betaDifficulty == true end,
+                        set = function(_, value)
+                            Questie.db.profile.betaDifficulty = value
+                            QuestieTracker:Update()
+                        end,
+                    },
+                    betaDistance = {
+                        type = "checkbox", order = 2.33, title = "Distance and compass direction",
+                        width = "half", visible = Questie.IsForever == true,
+                        get = function() return Questie.db.profile.betaDistance == true end,
+                        set = function(_, value)
+                            Questie.db.profile.betaDistance = value
+                            QuestieTracker:Update()
+                        end,
+                    },
+                    betaGlow = {
+                        type = "checkbox", order = 2.34, title = "Highlight changed objectives",
+                        width = "half", visible = Questie.IsForever == true,
+                        get = function() return Questie.db.profile.betaGlow == true end,
+                        set = function(_, value)
+                            Questie.db.profile.betaGlow = value
                             QuestieTracker:Update()
                         end,
                     },
@@ -246,7 +345,7 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                         type = "checkbox",
                         order = 4,
                         title = "List Achievements First",
-                        tooltip = "If checked, the Questie Tracker will list Achievements first then Quests.",
+                        tooltip = "If checked, the DeV’s Quest Tracker Tracker will list Achievements first then Quests.",
                         width = "half",
                         visible = Expansions.Current >= Expansions.Wotlk,
                         enabled = function() return Questie.db.profile.trackerEnabled end,
@@ -280,7 +379,7 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                                 type = "dropdown",
                                 order = 6,
                                 title = Expansions.Current >= Expansions.Wotlk and "Untrack" or "Untrack Quest",
-                                tooltip = Expansions.Current >= Expansions.Wotlk and "This shortcut removes a Quest or an Achievement from the Questie Tracker." or "This shortcut removes a Quest from the Questie Tracker.",
+                                tooltip = Expansions.Current >= Expansions.Wotlk and "This shortcut removes a Quest or an Achievement from the DeV’s Quest Tracker Tracker." or "This shortcut removes a Quest from the DeV’s Quest Tracker Tracker.",
                                 width = "third",
                                 options = _GetShortcuts,
                                 enabled = function() return Questie.db.profile.trackerEnabled end,
@@ -339,19 +438,6 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                         title = "Objectives",
                         enabled = function() return Questie.db.profile.trackerEnabled end,
                         items = {
-                            showCompleteQuests = {
-                                type = "checkbox",
-                                order = 1,
-                                title = "Show Completed Quests",
-                                tooltip = "If checked, completed Quests will show in the Questie Tracker.\n\nNOTE: This setting only works when \"Auto Track Quests\" is enabled.",
-                                width = "half",
-                                enabled = function() return Questie.db.profile.trackerEnabled and Questie.db.profile.autoTrackQuests end,
-                                get = function() return Questie.db.profile.trackerShowCompleteQuests end,
-                                set = function(_, value)
-                                    Questie.db.profile.trackerShowCompleteQuests = value
-                                    QuestieTracker:Update()
-                                end,
-                            },
                             collapseCompletedQuests = {
                                 type = "checkbox",
                                 order = 2,
@@ -372,7 +458,7 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                                 type = "checkbox",
                                 order = 3,
                                 title = "Hide Completed Quest Objectives",
-                                tooltip = "If checked, completed Quest Objectives will automatically be removed from the Questie Tracker.",
+                                tooltip = "If checked, completed Quest Objectives will automatically be removed from the DeV’s Quest Tracker Tracker.",
                                 width = "half",
                                 enabled = function() return Questie.db.profile.trackerEnabled end,
                                 get = function() return Questie.db.profile.hideCompletedQuestObjectives end,
@@ -385,7 +471,7 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                                 type = "checkbox",
                                 order = 4,
                                 title = "Hide Completed Achieve Objectives",
-                                tooltip = "If checked, completed Achievement Objectives will automatically be removed from the Questie Tracker.",
+                                tooltip = "If checked, completed Achievement Objectives will automatically be removed from the DeV’s Quest Tracker Tracker.",
                                 width = "half",
                                 visible = Expansions.Current >= Expansions.Wotlk,
                                 enabled = function() return Questie.db.profile.trackerEnabled end,
@@ -399,7 +485,7 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                                 type = "dropdown",
                                 order = 5,
                                 title = "Objective Color",
-                                tooltip = "Change the color of Objectives in the Questie Tracker by how complete they are.\n\nNOTE: The Minimalistic option will not display the \"Blizzard Completion Text\" and just label the Quest as either \"Quest Complete!\" or \"Quest Failed!\".",
+                                tooltip = "Change the color of Objectives in the DeV’s Quest Tracker Tracker by how complete they are.\n\nNOTE: The Minimalistic option will not display the \"Blizzard Completion Text\" and just label the Quest as either \"Quest Complete!\" or \"Quest Failed!\".",
                                 width = "half",
                                 newline = true,
                                 options = _GetObjectiveColors,
@@ -414,7 +500,7 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                                 type = "checkbox",
                                 order = 6,
                                 title = "Hide Blizzard Completion Text",
-                                tooltip = "If checked, Blizzard Completion Text will be hidden for completed Quests and instead show the old Questie tags: \"Quest Complete!\" or \"Quest Failed!\"",
+                                tooltip = "If checked, Blizzard Completion Text will be hidden for completed Quests and instead show the old DeV’s Quest Tracker tags: \"Quest Complete!\" or \"Quest Failed!\"",
                                 width = "half",
                                 enabled = function()
                                     return Questie.db.profile.trackerEnabled and Questie.db.profile.trackerColorObjectives ~= "minimal"
@@ -426,35 +512,6 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                                         Questie.db.char.collapsedQuests = {}
                                     end
                                     QuestieTracker:Update()
-                                end,
-                            },
-                            sortObjectives = {
-                                type = "dropdown",
-                                order = 7,
-                                title = "Objective Sorting",
-                                tooltip = "How Objectives are sorted in the Questie Tracker.",
-                                width = "half",
-                                options = _GetObjectiveSortOptions,
-                                enabled = function() return Questie.db.profile.trackerEnabled end,
-                                get = function() return Questie.db.profile.trackerSortObjectives end,
-                                set = function(key)
-                                    Questie.db.profile.trackerSortObjectives = key
-                                    QuestieTracker:Update()
-                                end,
-                            },
-                            autoOpenCurrentZone = {
-                                type = "checkbox",
-                                order = 8,
-                                title = "Auto-Open Current Zone",
-                                tooltip = "When you enter a zone, opens its quest section and collapses other zones. Requires a zone-based Objective Sorting mode. Pinned quests stay at the top.",
-                                width = "half",
-                                enabled = function()
-                                    return Questie.db.profile.trackerEnabled and TrackerUtils.UsesQuestZoneGrouping()
-                                end,
-                                get = function() return Questie.db.profile.trackerAutoOpenCurrentZone end,
-                                set = function(_, value)
-                                    Questie.db.profile.trackerAutoOpenCurrentZone = value
-                                    QuestieCombatQueue:Queue(function() QuestieTracker:Update() end)
                                 end,
                             },
                             combatCategoryToggles = {
@@ -475,85 +532,169 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                     },
                 },
             },
+            group_quest_list = {
+                type = "container", order = 3.4, title = "Quest list",
+                items = {
+                    grouping = {
+                        type = "dropdown", order = 1, width = "half", title = "Group quests",
+                        options = { zone = "By zone", list = "One list" }, sortOrder = { "zone", "list" },
+                        enabled = _TrackerEnabled, get = _Grouping,
+                        set = function(group) _SetSort(group, _SortKey()) end,
+                    },
+                    sortBy = {
+                        type = "dropdown", order = 2, width = "half", title = "Sort by",
+                        options = function()
+                            local options = { distance = "Distance", level = "Level" }
+                            if _Grouping() == "list" then
+                                options.progress, options.accepted = "Progress", "Date accepted"
+                            end
+                            return options
+                        end,
+                        sortOrder = { "distance", "level", "progress", "accepted" },
+                        enabled = _TrackerEnabled, get = _SortKey,
+                        set = function(key) _SetSort(_Grouping(), key) end,
+                    },
+                    direction = {
+                        type = "dropdown", order = 3, width = "half", title = "Direction",
+                        options = function()
+                            local mode = sortModes[_SortKey()]
+                            return { forward = mode.forward, reverse = mode.reverse }
+                        end,
+                        sortOrder = { "forward", "reverse" },
+                        enabled = function() return _TrackerEnabled() and Questie.db.profile.trackerSortObjectives ~= "byZone" end,
+                        get = function()
+                            return (Questie.db.profile.trackerSortObjectives or ""):match("Reversed$") and "reverse" or "forward"
+                        end,
+                        set = function(direction) _SetSort(_Grouping(), _SortKey(), direction) end,
+                    },
+                    autoOpenCurrentZone = {
+                        type = "checkbox", order = 4, width = "half", title = "Auto-open current zone",
+                        tooltip = "Requires By zone. Manually opened groups stay open when you change zones.",
+                        enabled = function() return _TrackerEnabled() and TrackerUtils.UsesQuestZoneGrouping() end,
+                        get = function() return Questie.db.profile.trackerAutoOpenCurrentZone end,
+                        set = function(_, value)
+                            Questie.db.profile.trackerAutoOpenCurrentZone = value
+                            QuestieCombatQueue:Queue(function() QuestieTracker:Update() end)
+                        end,
+                    },
+                },
+            },
+            group_category_order = {
+                type = "container",
+                order = 3.5,
+                title = "Category order - tracker & map",
+                items = {
+                    dragCategories = {
+                        type = "checkbox", order = 1, width = "full",
+                        title = "Allow Shift-drag on tracker group headers",
+                        tooltip = "Hold Shift and drag a dungeon or zone header within its category type.",
+                        get = function() return Questie.db.profile.trackerReorderCategoriesOnDrag end,
+                        set = function(_, value) Questie.db.profile.trackerReorderCategoriesOnDrag = value end,
+                    },
+                    category = {
+                        type = "reorderList", order = 2, width = "full",
+                        title = "Drag rows to reorder",
+                        tooltip = "Drag a row up or down to change where that category appears in the tracker and quest log.",
+                        get = TrackerCategoryOrder.GetTypeOrder,
+                        set = function(order)
+                            TrackerCategoryOrder.SetTypeOrder(order)
+                            _RefreshCategoryOrder()
+                        end,
+                        options = TrackerCategoryOrder.GetTypeLabels,
+                    },
+                    resetOrder = {
+                        type = "button", order = 5, width = "full",
+                        title = "Restore Default Order", btnLabel = "Restore Default Order",
+                        tooltip = "Reset to Completed Quests, Pinned Quests, dungeons A-Z, then other categories A-Z.",
+                        func = function()
+                            TrackerCategoryOrder.Reset()
+                            _RefreshCategoryOrder()
+                        end,
+                    },
+                    savePreset = {
+                        type = "textbox", order = 6, width = "full",
+                        title = "Save Order as Preset",
+                        tooltip = "Enter a name and press Enter to save the current order. An existing name is updated.",
+                        textBoxCharLimit = 60,
+                        get = function() return "" end,
+                        set = function(name)
+                            name = name:match("^%s*(.-)%s*$")
+                            if name == "" then return end
+                            TrackerCategoryOrder.SavePreset(name)
+                            selectedCategoryPreset = name
+                        end,
+                    },
+                    preset = {
+                        type = "dropdown", order = 7, width = "full",
+                        title = "Saved Category Order",
+                        get = function() return selectedCategoryPreset end,
+                        set = function(key) selectedCategoryPreset = key end,
+                        options = _CategoryPresetOptions,
+                    },
+                    loadPreset = {
+                        type = "button", order = 8, width = "full",
+                        title = "Apply Preset", btnLabel = "Apply Preset",
+                        enabled = function()
+                            return selectedCategoryPreset and Questie.db.profile.trackerCategoryPresets[selectedCategoryPreset] ~= nil
+                        end,
+                        func = function()
+                            TrackerCategoryOrder.LoadPreset(selectedCategoryPreset)
+                            _RefreshCategoryOrder()
+                        end,
+                    },
+                },
+            },
+            group_visibility = {
+                type = "container", order = 2.91, title = "Visibility",
+                items = {
+                    combat = _VisibilityOption("Combat", "In combat", 1),
+                    instances = _VisibilityOption("Instances", "In instances", 2),
+                },
+            },
+            group_completed = {
+                type = "container", order = 2.92, title = "Completed quests",
+                items = {
+                    display = {
+                        type = "dropdown", order = 1, width = "half", title = "Display",
+                        options = { separate = "Separate group", original = "In original group", hidden = "Hidden" },
+                        sortOrder = { "separate", "original", "hidden" }, enabled = _TrackerEnabled,
+                        get = function()
+                            local profile = Questie.db.profile
+                            if not profile.trackerShowCompleteQuests then return "hidden" end
+                            return profile.trackerGroupCompletedQuests and "separate" or "original"
+                        end,
+                        set = function(value)
+                            local profile = Questie.db.profile
+                            profile.trackerShowCompleteQuests = value ~= "hidden"
+                            if value ~= "hidden" then profile.trackerGroupCompletedQuests = value == "separate" end
+                            QuestieTracker:Update()
+                        end,
+                    },
+                },
+            },
+            group_mouse = {
+                type = "container", order = 2.93, title = "Mouse interaction",
+                items = {
+                    dimOnHover = {
+                        type = "checkbox", order = 1, width = "full", title = "Dim other quests on hover",
+                        tooltip = "Leave off to keep every quest at full brightness.",
+                        enabled = _TrackerEnabled,
+                        get = function() return not Questie.db.profile.trackerDisableHoverFade end,
+                        set = function(_, value) Questie.db.profile.trackerDisableHoverFade = not value end,
+                    },
+                },
+            },
             group_tracker_window = {
                 type = "container",
                 order = 4,
                 title = "Tracker Window Options",
                 enabled = function() return Questie.db.profile.trackerEnabled end,
                 items = {
-                    minimizeInCombat = {
-                        type = "checkbox",
-                        order = 1,
-                        title = "Minimize In Combat",
-                        tooltip = "If checked, the Questie Tracker will automatically be minimized while entering combat.",
-                        width = "half",
-                        enabled = function() return Questie.db.profile.trackerEnabled end,
-                        get = function() return Questie.db.profile.minimizeTrackerInCombat end,
-                        set = function(_, value)
-                            Questie.db.profile.minimizeTrackerInCombat = value
-                            if value then
-                                Questie.db.profile.hideTrackerInCombat = false
-                                QuestieTracker.OnHideInCombatChanged(false)
-                            end
-                            QuestieTracker.OnMinimizeInCombatChanged(value)
-                        end,
-                    },
-                    minimizeInInstances = {
-                        type = "checkbox",
-                        order = 2,
-                        title = "Minimize In Instances",
-                        tooltip = "If checked, the Questie Tracker will automatically be minimized when entering a dungeon, raid, or battleground.",
-                        width = "half",
-                        enabled = function() return Questie.db.profile.trackerEnabled end,
-                        get = function() return Questie.db.profile.minimizeTrackerInInstances end,
-                        set = function(_, value)
-                            Questie.db.profile.minimizeTrackerInInstances = value
-                            if value then
-                                Questie.db.profile.hideTrackerInInstances = false
-                                QuestieTracker.OnHideInInstancesChanged(false)
-                            end
-                            QuestieTracker.OnMinimizeInInstancesChanged(value)
-                        end,
-                    },
-                    hideInCombat = {
-                        type = "checkbox",
-                        order = 3,
-                        title = "Hide In Combat",
-                        tooltip = "If checked, the Questie Tracker will automatically be hidden when entering combat.",
-                        width = "half",
-                        enabled = function() return Questie.db.profile.trackerEnabled end,
-                        get = function() return Questie.db.profile.hideTrackerInCombat end,
-                        set = function(_, value)
-                            Questie.db.profile.hideTrackerInCombat = value
-                            if value then
-                                Questie.db.profile.minimizeTrackerInCombat = false
-                                QuestieTracker.OnMinimizeInCombatChanged(false)
-                            end
-                            QuestieTracker.OnHideInCombatChanged(value)
-                        end,
-                    },
-                    hideInInstances = {
-                        type = "checkbox",
-                        order = 4,
-                        title = "Hide In Instances",
-                        tooltip = "If checked, the Questie Tracker will automatically be hidden when entering a dungeon, raid, or battleground.",
-                        width = "half",
-                        enabled = function() return Questie.db.profile.trackerEnabled end,
-                        get = function() return Questie.db.profile.hideTrackerInInstances end,
-                        set = function(_, value)
-                            Questie.db.profile.hideTrackerInInstances = value
-                            if value then
-                                Questie.db.profile.minimizeTrackerInInstances = false
-                                QuestieTracker.OnMinimizeInInstancesChanged(false)
-                            end
-                            QuestieTracker.OnHideInInstancesChanged(value)
-                        end,
-                    },
                     hideInPetBattles = {
                         type = "checkbox",
                         order = 5,
                         title = "Hide In Pet Battles",
-                        tooltip = "If checked, the Questie Tracker will automatically be hidden when entering a pet battle.",
+                        tooltip = "If checked, the DeV’s Quest Tracker Tracker will automatically be hidden when entering a pet battle.",
                         width = "half",
                         visible = Expansions.Current >= Expansions.MoP,
                         enabled = function() return Questie.db.profile.trackerEnabled end,
@@ -694,23 +835,11 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                             QuestieCombatQueue:Queue(function() QuestieTracker:Update() end)
                         end,
                     },
-                    disableHoverFade = {
-                        type = "checkbox",
-                        order = 8,
-                        title = "Disable Quest Hover Fade",
-                        tooltip = "If checked, the other quests in the tracker will stay fully opaque while hovering a quest.",
-                        width = "half",
-                        enabled = function() return Questie.db.profile.trackerEnabled end,
-                        get = function() return Questie.db.profile.trackerDisableHoverFade end,
-                        set = function(_, value)
-                            Questie.db.profile.trackerDisableHoverFade = value
-                        end,
-                    },
                     hideSizer = {
                         type = "checkbox",
                         order = 9,
                         title = "Hide Tracker Sizer",
-                        tooltip = "If checked, the Questie Tracker Sizer that appears in the bottom or top right hand corner will be hidden.",
+                        tooltip = "If checked, the DeV’s Quest Tracker Tracker Sizer that appears in the bottom or top right hand corner will be hidden.",
                         width = "half",
                         newline = true,
                         enabled = function() return Questie.db.profile.trackerEnabled end,
@@ -724,7 +853,7 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                         type = "checkbox",
                         order = 10,
                         title = "Lock Tracker",
-                        tooltip = "If checked, the Questie Tracker is locked and you need to hold CTRL when you want to move it.",
+                        tooltip = "If checked, the DeV’s Quest Tracker Tracker is locked and you need to hold CTRL when you want to move it.",
                         width = "half",
                         enabled = function() return Questie.db.profile.trackerEnabled end,
                         get = function() return Questie.db.profile.trackerLocked end,
@@ -737,7 +866,7 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                         type = "checkbox",
                         order = 11,
                         title = "Sticky Durability Frame",
-                        tooltip = "If checked, the durability frame will be placed on the left or right side of the Questie Tracker depending on where the Tracker is placed on your screen.",
+                        tooltip = "If checked, the durability frame will be placed on the left or right side of the DeV’s Quest Tracker Tracker depending on where the Tracker is placed on your screen.",
                         width = "half",
                         enabled = function() return Questie.db.profile.trackerEnabled end,
                         get = function() return Questie.db.profile.stickyDurabilityFrame end,
@@ -753,7 +882,7 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                         type = "checkbox",
                         order = 12,
                         title = "Sticky VoiceOver Frame",
-                        tooltip = "If checked, the VoiceOver talking head / sound queue frame will be placed on the left or right side of the Questie Tracker depending on where the Tracker is placed on your screen.",
+                        tooltip = "If checked, the VoiceOver talking head / sound queue frame will be placed on the left or right side of the DeV’s Quest Tracker Tracker depending on where the Tracker is placed on your screen.",
                         width = "half",
                         visible = TrackerUtils:IsVoiceOverLoaded(),
                         enabled = function() return Questie.db.profile.trackerEnabled end,
@@ -770,7 +899,7 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                         type = "dropdown",
                         order = 14,
                         title = "Tracker Growth Direction",
-                        tooltip = "This determines the direction in which the Questie Tracker grows when you add or remove Quests. For example, if you use the \"Up & Right\" option then the ideal place for the Tracker should be in the lower left-hand corner of your screen. This allows the \"Sizer Mode: Auto\" to push the Tracker Height and Width \"Up & Right\" so the Tracker doesn't inadvertently cover up elements of your UI.",
+                        tooltip = "This determines the direction in which the DeV’s Quest Tracker Tracker grows when you add or remove Quests. For example, if you use the \"Up & Right\" option then the ideal place for the Tracker should be in the lower left-hand corner of your screen. This allows the \"Sizer Mode: Auto\" to push the Tracker Height and Width \"Up & Right\" so the Tracker doesn't inadvertently cover up elements of your UI.",
                         width = "half",
                         newline = true,
                         options = _GetGrowthDirections,
@@ -786,7 +915,7 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                         type = "slider",
                         order = 14.1,
                         title = "Padding Between Quests",
-                        tooltip = "The amount of padding between Quests in the Questie Tracker.\n\nNOTE: Changing this setting while in Sizer Manual Mode will reset the Sizer back to Auto Mode",
+                        tooltip = "The amount of padding between Quests in the DeV’s Quest Tracker Tracker.\n\nNOTE: Changing this setting while in Sizer Manual Mode will reset the Sizer back to Auto Mode",
                         width = "half",
                         min = 2,
                         max = 15,
@@ -809,7 +938,7 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                         type = "slider",
                         order = 15,
                         title = "Tracker Height Ratio",
-                        tooltip = "The height of the Questie Tracker based on percentage of usable screen height. A setting of 100 percent would make the Tracker fill the players entire screen height.\n\nNOTE: This setting only applies while in Sizer Mode: Auto",
+                        tooltip = "The height of the DeV’s Quest Tracker Tracker based on percentage of usable screen height. A setting of 100 percent would make the Tracker fill the players entire screen height.\n\nNOTE: This setting only applies while in Sizer Mode: Auto",
                         width = "half",
                         newline = true,
                         min = 20,
@@ -838,7 +967,7 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                         type = "slider",
                         order = 16,
                         title = "Tracker Width Ratio",
-                        tooltip = "The width of the Questie Tracker based on percentage of usable screen width. A setting of 100 percent would make the Tracker fill the players entire screen width.\n\nNOTE: This setting only applies while in Sizer Mode: Auto",
+                        tooltip = "The width of the DeV’s Quest Tracker Tracker based on percentage of usable screen width. A setting of 100 percent would make the Tracker fill the players entire screen width.\n\nNOTE: This setting only applies while in Sizer Mode: Auto",
                         width = "half",
                         min = 5,
                         max = 100,
@@ -872,7 +1001,7 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                                 type = "checkbox",
                                 order = 1,
                                 title = "Enable Tracker Header",
-                                tooltip = "If checked, the Tracker Header with the number of active quests and the Questie Icon will be permanently visible.\n\nWhen this is disabled the Questie Icon will fade in while your mouse is over the Tracker.",
+                                tooltip = "If checked, the Tracker Header with the number of active quests and the DeV’s Quest Tracker Icon will be permanently visible.\n\nWhen this is disabled the DeV’s Quest Tracker Icon will fade in while your mouse is over the Tracker.",
                                 width = "half",
                                 enabled = function() return Questie.db.profile.trackerEnabled end,
                                 get = function() return Questie.db.profile.trackerHeaderEnabled end,
@@ -885,7 +1014,7 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                                 type = "checkbox",
                                 order = 2,
                                 title = "Show Tracker Header At The Bottom",
-                                tooltip = "If checked, the Tracker Header and/or the Questie Icon will be moved to the bottom of the Questie Tracker and the sizer to the top.",
+                                tooltip = "If checked, the Tracker Header and/or the DeV’s Quest Tracker Icon will be moved to the bottom of the DeV’s Quest Tracker Tracker and the sizer to the top.",
                                 width = "half",
                                 enabled = function() return Questie.db.profile.trackerEnabled end,
                                 get = function() return Questie.db.profile.moveHeaderToBottom end,
@@ -929,7 +1058,7 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                             fadeHeaderOptionsButton = {
                                 type = "checkbox",
                                 order = 6,
-                                title = "Fade Questie Options Button",
+                                title = "Fade DeV’s Quest Tracker Options Button",
                                 tooltip = "Fades the question mark until you move the mouse over the tracker header.",
                                 width = "half",
                                 enabled = function()
@@ -972,7 +1101,7 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                                 type = "checkbox",
                                 order = 1,
                                 title = "Enable Background",
-                                tooltip = "If checked, the Questie Tracker Background becomes visible.",
+                                tooltip = "If checked, the DeV’s Quest Tracker Tracker Background becomes visible.",
                                 width = "half",
                                 enabled = function() return Questie.db.profile.trackerEnabled end,
                                 get = function() return Questie.db.profile.trackerBackdropEnabled end,
@@ -993,7 +1122,7 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                                 type = "checkbox",
                                 order = 2,
                                 title = "Enable Border",
-                                tooltip = "If checked, the Questie Tracker Border becomes visible.",
+                                tooltip = "If checked, the DeV’s Quest Tracker Tracker Border becomes visible.",
                                 width = "half",
                                 enabled = function()
                                     return Questie.db.profile.trackerEnabled and Questie.db.profile.trackerBackdropEnabled
@@ -1016,7 +1145,7 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                                 type = "checkbox",
                                 order = 3,
                                 title = "Fade Background",
-                                tooltip = "If checked, the Questie Tracker background and border (if enabled) will fade and become transparent when not in use.",
+                                tooltip = "If checked, the DeV’s Quest Tracker Tracker background and border (if enabled) will fade and become transparent when not in use.",
                                 width = "half",
                                 enabled = function()
                                     return Questie.db.profile.trackerEnabled and Questie.db.profile.trackerBackdropEnabled
@@ -1036,7 +1165,7 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                                 type = "colorPicker",
                                 order = 4,
                                 title = "Background Color",
-                                tooltip = "Choose the color for the Questie Tracker background.",
+                                tooltip = "Choose the color for the DeV’s Quest Tracker Tracker background.",
                                 width = "half",
                                 hasOpacity = true,
                                 enabled = function()
@@ -1199,7 +1328,7 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                         type = "dropdown",
                         order = 9,
                         title = "Outline for Zones, Titles, and Objectives",
-                        tooltip = "The outline used for Quest Zones, Titles, and Objectives in the Questie Tracker.",
+                        tooltip = "The outline used for Quest Zones, Titles, and Objectives in the DeV’s Quest Tracker Tracker.",
                         width = "half",
                         options = {
                             [""] = NONE,
@@ -1216,6 +1345,54 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
             },
         },
     }
+    local items = tab.items
+    local quests = items.group_quests.items
+    local window = items.group_tracker_window.items
+    items.group_shortcuts, quests.group_shortcuts = quests.group_shortcuts, nil
+    items.group_objectives, quests.group_objectives = quests.group_objectives, nil
+    items.group_header, window.group_header = window.group_header, nil
+    items.group_background, window.group_background = window.group_background, nil
+    items.group_shortcuts.order = 3.1
+    items.group_objectives.order = 3.2
+    items.group_header.order = 4.1
+    items.group_background.order = 4.2
+    items.group_tracker_window.title = "Tracker layout and behavior"
+    items.group_fonts.title = "Fonts"
+    if Questie.IsForever then
+        -- Swap active values so all layout paths, including wrapped lines and item buttons,
+        -- use the same metrics and the ordinary sliders edit the selected mode.
+        window.compact = {
+            type = "checkbox", order = 14.01, width = "half", title = "Compact tracker",
+            tooltip = "Adjust Padding Between Quests and Fonts separately for each mode. Switching back restores your previous layout.",
+            get = function() return Questie.db.profile.trackerCompact == true end,
+            set = function(_, value)
+                local p = Questie.db.profile
+                if (p.trackerCompact == true) == value then return end
+                local other = p.trackerAlternateLayout or {
+                    trackerQuestPadding = 2,
+                    trackerFontSizeZone = math.max(8, (p.trackerFontSizeZone or 12)-1),
+                    trackerFontSizeQuest = math.max(8, (p.trackerFontSizeQuest or 10)-1),
+                    trackerFontSizeObjective = math.max(8, (p.trackerFontSizeObjective or 10)-1),
+                }
+                local saved = {}
+                for _, key in ipairs({"trackerQuestPadding", "trackerFontSizeZone", "trackerFontSizeQuest", "trackerFontSizeObjective",
+                    "trackerFontZone", "trackerFontQuest", "trackerFontObjective", "trackerFontOutline", "trackerFontHeader", "trackerFontSizeHeader"}) do
+                    saved[key] = p[key]
+                    if other[key] ~= nil then p[key] = other[key] end
+                end
+                p.trackerAlternateLayout, p.trackerCompact = saved, value
+                QuestieTracker:Update()
+                QuestieOptionsEngine:QueueRefresh()
+            end,
+        }
+        window.linkHover = {
+            type = "checkbox", order = 14.02, width = "half", title = "Link tracker and map hover",
+            tooltip = "Hover a tracker quest to light its visible map icons. Hover a map marker to highlight the matching tracker title.",
+            get = function() return Questie.db.profile.trackerMapHover ~= false end,
+            set = function(_, value) Questie.db.profile.trackerMapHover = value end,
+        }
+    end
+    return tab
 end
 
 _GetShortcuts = function()
@@ -1239,22 +1416,6 @@ _GetObjectiveColors = function()
         ["whiteAndGreen"] = l10n("White and Green"),
         ["redToGreen"] = l10n("Red to Green"),
         ["minimal"] = l10n("Minimalistic"),
-    }
-end
-
-_GetObjectiveSortOptions = function()
-    return {
-        ["byComplete"] = l10n("By %% Complete"),
-        ["byCompleteReversed"] = l10n("By %% Complete (Reversed)"),
-        ["byLevel"] = l10n("By Level"),
-        ["byLevelReversed"] = l10n("By Level (Reversed)"),
-        ["byLatest"] = l10n("By Latest"),
-        ["byLatestReversed"] = l10n("By Latest (Reversed)"),
-        ["byProximity"] = l10n("By Proximity"),
-        ["byProximityReversed"] = l10n("By Proximity (Reversed)"),
-        ["byZone"] = l10n("By Zone"),
-        ["byZonePlayerProximity"] = l10n("By Zone Prox"),
-        ["byZonePlayerProximityReversed"] = l10n("By Zone Prox (Reversed)"),
     }
 end
 

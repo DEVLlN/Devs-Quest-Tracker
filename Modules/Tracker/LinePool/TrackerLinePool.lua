@@ -1,12 +1,12 @@
 ---@class TrackerLinePool
 local TrackerLinePool = QuestieLoader:CreateModule("TrackerLinePool")
+---@type TrackerCategoryDrag
+local TrackerCategoryDrag = QuestieLoader:ImportModule("TrackerCategoryDrag")
 -------------------------
 --Import QuestieTracker modules.
 -------------------------
 ---@type TrackerBaseFrame
 local TrackerBaseFrame = QuestieLoader:ImportModule("TrackerBaseFrame")
----@type TrackerUtils
-local TrackerUtils = QuestieLoader:ImportModule("TrackerUtils")
 ---@type TrackerItemButton
 local TrackerItemButton = QuestieLoader:ImportModule("TrackerItemButton")
 ---@type TrackerLine
@@ -19,7 +19,6 @@ local QuestieLib = QuestieLoader:ImportModule("QuestieLib")
 local TrackerData = QuestieLoader:ImportModule("TrackerData")
 ---@type TrackerQuestTooltip
 local TrackerQuestTooltip = QuestieLoader:ImportModule("TrackerQuestTooltip")
-
 local coYield = coroutine.yield
 
 local TICKS_PER_YIELD = 50
@@ -34,14 +33,133 @@ local buttonIndex = 0
 ---@type table<number, TrackerLineFrame>
 local linePool = {}
 local buttonPool = {}
-local itemButtonRoot, trackerScrollFrame
+local objectiveButtons = {}
+local detachedButtonRoot, trackerScrollFrame
 local detachedLayoutDirty = false
+local function _IsLivingEnemy(unit, name)
+    local unitName = UnitName(unit)
+    return (not issecretvalue or not issecretvalue(unitName)) and unitName == name
+        and not UnitIsPlayer(unit) and UnitCanAttack("player", unit) and not UnitIsDeadOrGhost(unit)
+end
+
+local function _FindLivingNameplate(name)
+    if not C_NamePlate or not C_NamePlate.GetNamePlates then
+        return
+    end
+    local playerX, playerY, playerZ, playerMap = UnitPosition("player")
+    local closest, closestDistance
+    for _, plate in ipairs(C_NamePlate.GetNamePlates()) do
+        local unit = plate.namePlateUnitToken
+        if type(unit) == "string" and unit:match("^nameplate%d+$") and _IsLivingEnemy(unit, name) then
+            local x, y, z, map = UnitPosition(unit)
+            local distance = playerX and x and playerMap == map
+                and ((x - playerX)^2 + (y - playerY)^2 + (z - playerZ)^2) or math.huge
+            if not closest or distance < closestDistance then
+                closest, closestDistance = unit, distance
+            end
+        end
+    end
+    return closest
+end
+
+local function _GetTargetMacro(name)
+    local macro = "/stopmacro [mod]\n/cleartarget\n"
+    -- Some Forever maps restrict nameplate identities. Exact-name targeting still works there.
+    local ok, unit = pcall(_FindLivingNameplate, name)
+    if ok and unit then
+        macro = macro .. "/target [@" .. unit .. ",exists,harm,nodead] " .. unit .. "\n"
+    end
+
+    -- Finish targeting before entering the ping command. Forever's native
+    -- /targetexact selects a hard target, and the explicit stop guards /ping.
+    return macro .. "/targetexact [noexists] " .. name .. "\n/cleartarget [dead][exists,noharm]\n"
+        .. "/stopmacro [noexists]\n/ping [@target,exists,harm,nodead] 1"
+end
+
+local function _NewObjectiveButton(line)
+    local button = CreateFrame("Button", nil, detachedButtonRoot, "SecureActionButtonTemplate")
+    button:Hide()
+    button:SetAttribute("type1", "macro")
+    button:SetAttribute("useOnKeyDown", false)
+    button:RegisterForClicks("LeftButtonDown", "LeftButtonUp", "RightButtonUp")
+    button:RegisterForDrag("LeftButton")
+    button:SetFrameStrata(line:GetFrameStrata())
+    button:SetFrameLevel(line:GetFrameLevel() + 1)
+    button.detachedLine, button.detachedRegion, button.detachedOffset = line, line.label, 0
+
+    for _, script in ipairs({"OnEnter", "OnLeave", "OnDragStart", "OnDragStop"}) do
+        button:SetScript(script, function(_, ...)
+            line:GetScript(script)(line, ...)
+        end)
+    end
+    button:SetScript("PreClick", function(self, mouseButton, down)
+        if mouseButton == "LeftButton" and not down and not InCombatLockdown() then
+            local macro = not IsModifierKeyDown() and line.mode == "objective" and line.targetName
+                and _GetTargetMacro(line.targetName)
+            self:SetAttribute("macrotext1", macro and #macro <= 255 and macro or nil)
+        end
+    end)
+    button:HookScript("OnClick", function(_, mouseButton, down)
+        if not down and (mouseButton == "RightButton" or IsModifierKeyDown()) then
+            line:GetScript("OnClick")(line, mouseButton)
+        end
+    end)
+    return button
+end
+
+local function _SyncObjectiveButtons()
+    local lastLine = math.min(lineIndex, #linePool)
+    for i, button in pairs(objectiveButtons) do
+        if i > lastLine then
+            button:Hide()
+        end
+    end
+    for i = 1, lastLine do
+        local line = linePool[i]
+        local button = objectiveButtons[i]
+        if not detachedLayoutDirty and line.mode == "objective" and line.targetName and line:IsVisible() then
+            if not button then
+                button = _NewObjectiveButton(line)
+                objectiveButtons[i] = button
+            end
+            local width, height = line.label:GetSize()
+            if button:GetWidth() ~= width or button:GetHeight() ~= height then
+                button:SetSize(width, height)
+            end
+            TrackerItemButton.SyncDetachedPosition(button, trackerScrollFrame, false)
+        elseif button then
+            button:Hide()
+        end
+    end
+end
 
 ---@type table<QuestId, table<TrackerLineFrame>>
 local linesByQuest = {}
+local linkedId, linkedLine
+-- Use a dedicated background. Map hover never modifies tracker fading or focus.
+function TrackerLinePool.HighlightFromMap(id)
+    if linkedId == id then return end
+    if linkedLine then linkedLine.mapLight:Hide() end
+    linkedLine, linkedId = nil, id
+    if not id or not linesByQuest[id] then return end
+    for _, line in ipairs(linesByQuest[id]) do
+        if line.Quest and line.Quest.Id == id and not line.Objective and line:IsVisible() then
+            if not line.mapLight then
+                line.mapLight = line:CreateTexture(nil, "BACKGROUND")
+                line.mapLight:SetAllPoints()
+                line.mapLight:SetColorTexture(0.68, 0.37, 0.03, 0.45)
+            end
+            linkedLine = line
+            line.mapLight:Show()
+            return
+        end
+    end
+end
 
 ---@type table<number, table<TrackerLineFrame>>
 local linesByScenarioIndex = {}
+
+local _EnsureDetachedButtonRoot
 
 ---@param questFrame Frame
 function TrackerLinePool.Initialize(questFrame)
@@ -70,11 +188,14 @@ function TrackerLinePool.Initialize(questFrame)
         buttonPool[i] = btn
         buttonPool[i]:Hide()
     end
+    if Questie.IsForever then
+        _EnsureDetachedButtonRoot()
+    end
 end
 
 -- The secure buttons follow their rows in screen coordinates. Parenting or
 -- anchoring them to the tracker would protect the whole layout during combat.
-local function _SyncDetachedItemButtons()
+local function _SyncDetachedButtons()
     if InCombatLockdown() then
         return
     end
@@ -85,19 +206,25 @@ local function _SyncDetachedItemButtons()
             TrackerItemButton.SyncDetachedPosition(button, trackerScrollFrame, detachedLayoutDirty)
         end
     end
+    if Questie.IsForever then
+        _SyncObjectiveButtons()
+    end
+end
+
+_EnsureDetachedButtonRoot = function()
+    if not detachedButtonRoot then
+        detachedButtonRoot = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
+        detachedButtonRoot:SetScript("OnShow", _SyncDetachedButtons)
+        detachedButtonRoot:SetScript("OnUpdate", _SyncDetachedButtons)
+        _G.RegisterStateDriver(detachedButtonRoot, "visibility", "[combat] hide; show")
+    end
 end
 
 function TrackerLinePool.PlaceDetachedItemButton(button, line, xOffset)
-    if not itemButtonRoot then
-        itemButtonRoot = CreateFrame("Frame", nil, UIParent, "SecureHandlerStateTemplate")
-        itemButtonRoot:SetScript("OnShow", _SyncDetachedItemButtons)
-        itemButtonRoot:SetScript("OnUpdate", _SyncDetachedItemButtons)
-        _G.RegisterStateDriver(itemButtonRoot, "visibility", "[combat] hide; show")
-    end
-
-    if button:GetParent() ~= itemButtonRoot then
+    _EnsureDetachedButtonRoot()
+    if button:GetParent() ~= detachedButtonRoot then
         button:ClearAllPoints()
-        button:SetParent(itemButtonRoot)
+        button:SetParent(detachedButtonRoot)
     end
     button:SetFrameStrata(line:GetFrameStrata())
     button:SetFrameLevel(line:GetFrameLevel() + 1)
@@ -136,7 +263,7 @@ end
 function TrackerLinePool.CanRedrawInCombat()
     for _, button in pairs(buttonPool) do
         local parent = button:GetParent()
-        if not (itemButtonRoot and parent == itemButtonRoot)
+        if not (detachedButtonRoot and parent == detachedButtonRoot)
             and (button:IsShown() or parent ~= UIParent or button:GetNumPoints() > 0) then
             return false
         end
@@ -160,10 +287,14 @@ function TrackerLinePool.ResetLinesForChange(combatCategoryRedraw)
         return
     end
 
+    -- Restore the original anchors before the pool reuses these rows.
+    if TrackerCategoryDrag.Cancel then TrackerCategoryDrag.Cancel() end
     TrackerQuestTooltip.Hide()
     if combatCategoryRedraw then
         detachedLayoutDirty = true
     end
+    TrackerLinePool.HighlightFromMap(nil)
+    TrackerLinePool.hoverLine = nil
     linesByQuest = {} -- Reset to keep correct questId <-> line mapping
 
     for _, line in pairs(linePool) do
@@ -174,6 +305,8 @@ function TrackerLinePool.ResetLinesForChange(combatCategoryRedraw)
             end
         end
         line.mode = nil
+        line.targetName = nil
+        line.onNextSources = nil
         line.Recipe = nil
         line.trackTimedQuest = nil
         line.label.activeTimer = nil
@@ -182,6 +315,7 @@ function TrackerLinePool.ResetLinesForChange(combatCategoryRedraw)
         if line.expandQuest then
             line.expandQuest.mode = nil
             line.expandQuest.questId = nil
+            line.expandQuest.onToggleSources = nil
         end
         if line.expandZone then
             line.expandZone.mode = nil
@@ -334,12 +468,14 @@ function TrackerLinePool.HideUnusedLines()
             line.Quest = nil
             line.Recipe = nil
             line.Objective = nil
+            line.onNextSources = nil
             line.Button = nil
             line.questItemInset = 0
             line.trackTimedQuest = nil
             line.label.activeTimer = nil
             line.expandQuest.mode = nil
             line.expandQuest.questId = nil
+            line.expandQuest.onToggleSources = nil
             line.expandZone.mode = nil
             line.expandZone.zoneId = nil
             line.criteriaMark.mode = nil
@@ -415,7 +551,10 @@ function TrackerLinePool.SetAllItemButtonAlpha(alpha)
 end
 
 TrackerLinePool.OnHighlightEnter = function(self)
-    if Questie.db.profile.trackerDisableHoverFade then
+    if Questie.IsForever and not (TrackerCategoryDrag.IsActive and TrackerCategoryDrag.IsActive()) then
+        TrackerLinePool.hoverLine = self.Quest and self or nil
+    end
+    if (TrackerCategoryDrag.IsActive and TrackerCategoryDrag.IsActive()) or Questie.db.profile.trackerDisableHoverFade then
         return
     end
 
@@ -432,6 +571,8 @@ TrackerLinePool.OnHighlightEnter = function(self)
 end
 
 TrackerLinePool.OnHighlightLeave = function()
+    TrackerLinePool.hoverLine = nil
+    if TrackerCategoryDrag.IsActive and TrackerCategoryDrag.IsActive() then return end
     local highestIndex = TrackerLinePool.GetHighestIndex()
     for i = 1, highestIndex do
         linePool[i]:SetAlpha(1)
@@ -459,6 +600,7 @@ end
 
 ---Lines are reused for other quests on a redraw, so the highlight must follow the line now under the mouse.
 function TrackerLinePool.RefreshHighlight()
+    if TrackerCategoryDrag.IsActive and TrackerCategoryDrag.IsActive() then return end
     TrackerLinePool.OnHighlightLeave()
     TrackerQuestTooltip.Hide()
 
@@ -507,8 +649,11 @@ function TrackerLinePool.UpdateQuestLines(questId, quest)
             local objective = quest.Objectives[line.Objective.Index]
             if objective then
                 line.Objective = objective
+                local enemyNames = objective.enemyNames
+                line.targetName = enemyNames and #enemyNames == 1 and enemyNames[1] or nil
                 line.label:SetText(TrackerData.GetObjectiveText(objective))
             else
+                line.targetName = nil
                 line.label:SetText("")
             end
         end

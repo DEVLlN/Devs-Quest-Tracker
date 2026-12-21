@@ -369,6 +369,9 @@ TrackerMenu.addFocusUnfocusOption = function(menu, quest)
             func = function()
                 if TrackerUtils:FocusQuest(quest.Id, quest) then
                     QuestieQuest.ToggleQuestNotes(false)
+                    QuestieCombatQueue:Queue(function()
+                        QuestieTracker:Update()
+                    end)
                 end
             end
         })
@@ -546,6 +549,16 @@ function TrackerMenu:GetMenuForQuest(quest)
         end,
     })
 
+    if Questie.IsForever then
+        tinsert(menu, {text = "View quest chain", func = function() TrackerUtils.ShowChain(questId) end})
+        tinsert(menu, {text = "Snooze until zone entry", func = function() TrackerUtils.Snooze(quest) end})
+        if Questie.db.char.betaSnooze and next(Questie.db.char.betaSnooze) then
+            tinsert(menu, {text = "Restore snoozed quests", func = function()
+                Questie.db.char.betaSnooze = nil
+                QuestieTracker:Update()
+            end})
+        end
+    end
     TrackerMenu.addObjectiveOption(menu, subMenu, quest)
     if TrackerUtils.CanShareQuest(quest.Id) then
         TrackerMenu.addShareQuestOption(menu, quest)

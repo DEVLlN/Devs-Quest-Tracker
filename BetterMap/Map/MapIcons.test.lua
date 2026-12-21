@@ -1,0 +1,163 @@
+describe("Shared map icon activation", function()
+    local icons, queued, tracked, zoom, route, accepted, stitched
+
+    before_each(function()
+        queued, tracked, zoom, route = nil, nil, nil, nil
+        accepted, stitched = true, true
+        local map = {
+            IsStitched = function() return stitched end,
+            ToWorld = function(_, x, y) return x / 2, y / 2 end,
+        }
+        local ns = {
+            GetModule = function() return map end,
+            MapStitch = {
+                Rect = function(id) return id == 12 end,
+                GlideToWorld = function(...) zoom = {...} end,
+            },
+            OutOfCombat = function(_, callback) queued = callback end,
+        }
+        local env = setmetatable({
+            QuestieLoader = {ImportModule = function() return {} end},
+            C_QuestLog = {IsOnQuest = function(id) return accepted and id == 42 end},
+            C_SuperTrack = {
+                SetSuperTrackedQuestID = function(id) tracked = id end,
+                GetSuperTrackedQuestID = function() return tracked end,
+            },
+            _G = {ShortestPathForever = {API = {
+                RouteToFocusedMapQuest = function(...) route = {...} end,
+            }}},
+        }, {__index = _G})
+        setfenv(assert(loadfile("BetterMap/Map/MapIcons.lua")), env)("TestMapIcons", ns)
+        icons = ns.MapIcons
+    end)
+
+    it("keeps favorites and custom settings separate for identically labeled marker crops across sessions", function()
+        local env = getfenv(icons.PrepareRows)
+        local previous = "World map markers/ RSEntity # 123  |cffe0b965RareScanner|r"
+        local tools = {stars={[previous]=true}, original={}, custom={rows={[previous]={world={size=.65,on=false}}}}}
+        local profile = {iconTools=tools}
+        env.Questie = {db={profile=profile}}
+        env.InCombatLockdown = function() return false end
+        local function marker(column, size)
+            return {section="World map markers",label="Shared label",source="RareScanner",control={
+                catalogKey="RareScanner:cell:"..column..":0", oldLabels={"RSEntity # 123"},
+                get=function() return false end, storedVisible=function() return true end,
+                getSize=function() return size end, setSize=function(v) size=v end,
+                set=function() error("A disabled parent should not overwrite the child setting") end,
+            }}
+        end
+        local rows = {marker(1,.5),marker(7,1.35)}
+        icons.PrepareRows(rows)
+        assert.is_true(rows[1].star)
+        assert.equal(.65,tools.custom.rows[rows[1].prefKey].world.size)
+        icons.Favorite(rows[1])
+        icons.ApplyTool(rows,"Save Custom")
+        assert.is_true(tools.custom.rows[rows[1].prefKey].world.on)
+        local fresh = {marker(7,1),marker(1,1)}
+        icons.PrepareRows(fresh)
+        assert.is_true(fresh[1].star)
+        assert.is_nil(fresh[2].star)
+        icons.ApplyTool(fresh,"Custom")
+        assert.equal(1.35,fresh[1].control.getSize())
+        assert.equal(.5,fresh[2].control.getSize())
+    end)
+
+    it("points service visibility help to the remaining overlap settings", function()
+        getfenv(icons.VisibilityHint).Questie = {db={profile={}}}
+        assert.matches("World map marker behavior", icons.VisibilityHint({section="Town services"}, false))
+    end)
+
+    it("measures a live marker relative to panel and slider scale", function()
+        local pin = {IsVisible=function() return true end, GetWidth=function() return 24 end, GetEffectiveScale=function() return 1 end}
+        local panel = {GetEffectiveScale=function() return 0.8 end}
+        local stitch = {GetPinSet=function() return {pins={pin}} end}
+        local ns = {GetModule=function() return {} end, MapStitch=stitch}
+        setfenv(assert(loadfile("BetterMap/Map/MapIcons.lua")),getfenv(icons.Measure))("Test",ns)
+        assert.equal(20,math.floor(ns.MapIcons.Measure({sizeKey="tf_inn",control={}},false,panel,1.5)+0.5))
+    end)
+
+    it("centers a Questie objective and routes once the quest is focused", function()
+        local pin = {UiMapID = 12, x = 25, y = 75, data = {Id = 42, Type = "monster", QuestData = {}}}
+        assert.is_true(icons.ActivateQuestie(pin))
+        assert.are_same({0.125, 0.375, 6}, zoom)
+        assert.is_nil(tracked)
+        queued()
+        assert.are_equal(42, tracked)
+        assert.are_same({42, 12, 0.25, 0.75}, route)
+    end)
+
+    it("centers an available quest at its controller coordinates without focusing it", function()
+        stitched = false
+        local pin = {UiMapID = 12, x = 25, y = 75, data = {Id = 42, Type = "available", QuestData = {}}}
+        assert.is_true(icons.ActivateQuestie(pin, 0.2, 0.4))
+        assert.are_same({0.2, 0.4, 6}, zoom)
+        assert.is_nil(queued)
+    end)
+
+    it("keeps the zone map fallback and rechecks accepted quests deferred during combat", function()
+        stitched = false
+        local pin = {UiMapID = 12, x = 25, y = 75, data = {Id = 42, Type = "complete", QuestData = {}}}
+        assert.is_false(icons.ActivateQuestie(pin))
+        assert.is_nil(zoom)
+        accepted = false
+        queued()
+        assert.is_nil(tracked)
+        assert.is_nil(route)
+    end)
+
+    it("passes non-quest icon clicks to the owning handler", function()
+        local pin = {OnClick = function(self) return self end}
+        assert.are_equal(pin, icons.Activate(pin))
+    end)
+end)
+
+describe("Shared minimap tracking", function()
+    it("uses one flight marker and resolves the current filter index when applying a choice", function()
+        local native, manual, index, changed = true, true, 1
+        local events = {}
+        local map = {ShouldShowManualIcon = function() return manual end}
+        local modules = {
+            QuestieMap = map,
+            Townsfolk = {professionTrainers = {}},
+            QuestieMenu = {
+                GetTownsfolkVisibility = function() return manual end,
+                SetTownsfolkVisibility = function(_, _, shown) manual = shown end,
+            },
+            QuestieQuest = {RefreshMapIconVisibility = function() end},
+        }
+        local env = setmetatable({
+            Questie = {db = {}},
+            QuestieLoader = {ImportModule = function(_, key) return modules[key] end},
+            Enum = {MinimapTrackingFilter = {TaxiNode = 8}},
+            MinimapConstants = {OPTIONAL_FILTERS = {[8] = true}},
+            C_Minimap = {
+                GetNumTrackingTypes = function() return 2 end,
+                GetTrackingFilter = function(i) if i == index then return {filterID = 8} end end,
+                GetTrackingInfo = function() return {name = "Flight Master", active = native} end,
+            },
+            MinimapUtil = {SetTrackingFilterByFilterIndex = function(i, shown)
+                changed, native = i, shown
+                events.MINIMAP_UPDATE_TRACKING()
+            end},
+        }, {__index = _G})
+        local ns = {
+            GetModule = function() return {} end,
+            MapStitch = {},
+            RegisterEvent = function(_, name, callback) events[name] = callback end,
+            OutOfCombat = function(_, callback) callback() end,
+        }
+        setfenv(assert(loadfile("BetterMap/Map/MapIcons.lua")), env)("TestMapIcons", ns)
+        events.PLAYER_LOGIN()
+        local pin = {manualType = "Flight Master", miniMapIcon = true}
+        assert.is_false(map.ShouldShowManualIcon(pin))
+        assert.is_true(ns.MapIcons.MinimapServiceVisible("Flight Master"))
+        index = 2
+        ns.MapIcons.SetMinimapServiceVisible("Flight Master", false)
+        assert.are_equal(2, changed)
+        assert.is_false(native)
+        assert.is_false(manual)
+        ns.MapIcons.SetMinimapServiceVisible("Flight Master", true)
+        assert.is_true(native)
+        assert.is_false(manual)
+    end)
+end)

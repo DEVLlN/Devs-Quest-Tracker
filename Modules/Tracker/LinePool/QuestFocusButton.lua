@@ -1,3 +1,5 @@
+local _, addon = ...
+
 ---@class QuestFocusButton
 local QuestFocusButton = QuestieLoader:CreateModule("QuestFocusButton")
 
@@ -70,6 +72,9 @@ local function _OnClick(self)
         QuestieQuest.ToggleQuestNotes(true)
     elseif _IsSuperTracked(self.questId) then
         buttonSuperTrackedQuestId = nil
+        if TrackerUtils.questToReveal == self.questId then
+            TrackerUtils.questToReveal = nil
+        end
         QuestieCompat.ClearSuperTrackedQuest()
     elseif TrackerUtils:FocusQuest(self.questId, self.expectedQuest) then
         QuestieQuest.ToggleQuestNotes(false)
@@ -80,6 +85,9 @@ local function _OnClick(self)
         -- Questie can not focus the quest, e.g. it is missing from the database; Blizzard super tracking still can.
         buttonSuperTrackedQuestId = self.questId
         QuestieCompat.SetSuperTrackedQuestID(self.questId)
+        if _IsSuperTracked(self.questId) then
+            TrackerUtils.questToReveal = self.questId
+        end
         if WorldMapFrame and WorldMapFrame:IsShown() then
             -- Without Questie's map data, Blizzard's map of the quest is the best target. There are no Questie icons to flash.
             local uiMapId = QuestieCompat.GetQuestUiMapID(self.questId)
@@ -114,10 +122,12 @@ end
 ---@return Button
 function QuestFocusButton.New(index, parent)
     local button = CreateFrame("Button", "linePool.questFocus" .. index, parent)
+    button:SetSize(15, 15) -- LineBuilder applies the profile scale during layout.
     button:SetFrameLevel(100)
     button:EnableMouse(true)
     button:RegisterForClicks("LeftButtonUp")
 
+    local turnIn
     ---@param quest TrackerQuest
     ---@param isComplete boolean
     function button:SetQuest(quest, isComplete)
@@ -141,6 +151,24 @@ function QuestFocusButton.New(index, parent)
         self:SetNormalTexture(texture)
         -- The icon itself added on top brightens it while hovered
         self:SetHighlightTexture(texture, "ADD")
+        local style = addon and addon.QuestPinStyle
+        if isComplete and style then
+            local badge = isFocused and style.focused or style.badge
+            addon.MapStitch.Look(self:GetNormalTexture(), badge)
+            addon.MapStitch.Look(self:GetHighlightTexture(), badge)
+            if not turnIn then
+                turnIn = self:CreateTexture(nil, "OVERLAY")
+                turnIn:SetPoint("CENTER", self)
+                addon.MapStitch.Look(turnIn, style.complete)
+            end
+            local size = self:GetWidth() * style.complete.size / style.badge.size
+            turnIn:SetSize(size, size)
+            turnIn:Show()
+        elseif turnIn then
+            turnIn:Hide()
+            self:GetNormalTexture():SetTexCoord(0, 1, 0, 1)
+            self:GetHighlightTexture():SetTexCoord(0, 1, 0, 1)
+        end
         self:Show()
     end
 

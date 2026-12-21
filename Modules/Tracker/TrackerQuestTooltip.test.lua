@@ -4,7 +4,7 @@ local match = require("luassert.match")
 describe("TrackerQuestTooltip", function()
     local TrackerQuestTooltip, QuestieTooltips
     local saved, quests, tooltip, tickers, nativeAvailable, nativeProgress
-    local setNativeProgress, getNativeProgress, pool, canShare
+    local setNativeProgress, getNativeProgress, pool, canShare, recipes
 
     local function _Line(mode, id)
         local quest = {Id = id or 783}
@@ -66,6 +66,8 @@ describe("TrackerQuestTooltip", function()
         end)}
         local TrackerData = QuestieLoader:ImportModule("TrackerData")
         TrackerData.GetQuest = function(id) return quests[id] end
+        recipes = QuestieLoader:ImportModule("TrackerRecipes")
+        saved.GetReagentClickHint, saved.GetQuestItemClickHint = recipes.GetReagentClickHint, recipes.GetQuestItemClickHint
         saved.GetColoredQuestName = TrackerData.GetColoredQuestName
         TrackerData.GetColoredQuestName = function(quest) return "Quest " .. quest.Id end
         dofile("Localization/l10n.lua")
@@ -77,6 +79,7 @@ describe("TrackerQuestTooltip", function()
 
     after_each(function()
         TrackerQuestTooltip.Hide()
+        recipes.GetReagentClickHint, recipes.GetQuestItemClickHint = saved.GetReagentClickHint, saved.GetQuestItemClickHint
         local TrackerLinePool = QuestieLoader:ImportModule("TrackerLinePool")
         TrackerLinePool.GetHighestIndex, TrackerLinePool.GetLine = saved.GetHighestIndex, saved.GetLine
         QuestieLoader:ImportModule("TrackerUtils").CanShareQuest = saved.CanShareQuest
@@ -85,6 +88,30 @@ describe("TrackerQuestTooltip", function()
         _G.CreateFrame, _G.C_TooltipInfo, _G.C_Timer = saved.CreateFrame, saved.C_TooltipInfo, saved.C_Timer
         _G.GameTooltip, _G.IsInGroup, Questie.IsForever = saved.GameTooltip, saved.IsInGroup, saved.IsForever
         Questie.db.profile.enableTooltips, Questie.db.profile.trackerEnabled = saved.enableTooltips, saved.trackerEnabled
+    end)
+
+    it("shows a reagent's action on hover even when playing solo", function()
+        Questie.IsForever = true
+        _G.IsInGroup = function() return false end
+        recipes.GetReagentClickHint = function() return "Search auction house" end
+        local line = _Line("objective")
+        line.Quest = nil
+        line.RecipeReagent = {Name = "Soothing Spices"}
+        TrackerQuestTooltip.Show(line)
+        assert.spy(tooltip.SetText).was.called_with(match.ref(tooltip), "Soothing Spices")
+        assert.spy(tooltip.AddLine).was.called_with(match.ref(tooltip), "gray:Left Click: Search auction house")
+        TrackerQuestTooltip.Hide(line)
+        assert.is_false(tooltip.visible)
+    end)
+
+    it("appends the ingredient action to native party progress", function()
+        Questie.IsForever = true
+        recipes.GetQuestItemClickHint = function() return "Mark nearest vendor" end
+        local line = _Line("objective")
+        line.Objective = {Description = "Soothing Spices"}
+        TrackerQuestTooltip.Show(line)
+        assert.spy(setNativeProgress).was.called(1)
+        assert.spy(tooltip.AddLine).was.called_with(match.ref(tooltip), "gray:Left Click: Mark nearest vendor")
     end)
 
     it("should do nothing without the native API namespace or function when the quest can not be shared", function()

@@ -195,7 +195,7 @@ do
             DBM:Unschedule(DelayedMapCheck)
             DBM:Schedule(1, DelayedMapCheck)
             if not warningShown then
-                DBM:AddMsg(l10n("Questie has activated DBM HUD overlay. For more options, visit DBM HUD tab in Questie options"))
+                DBM:AddMsg(l10n("DeV’s Quest Tracker has activated DBM HUD overlay. For more options, visit DBM HUD tab in DeV’s Quest Tracker options"))
                 warningShown = true
             end
         end

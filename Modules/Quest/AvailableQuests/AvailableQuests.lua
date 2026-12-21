@@ -38,6 +38,8 @@ local yield = coroutine.yield
 local tinsert = table.insert
 
 local QUESTS_PER_YIELD = 24
+-- Different starter records can point to nearly the same spot on the 0-100 zone map.
+local MIN_QUEST_STARTER_DISTANCE = 0.2
 
 --- When CalculateAndDrawAll is called while a pass is already running, we queue a follow-up
 --- pass instead of cancelling the running one. This prevents a burst of concurrent callers
@@ -220,6 +222,7 @@ function AvailableQuests.DrawAvailableQuest(quest) -- prevent recursion
 
     local added = 0
     local limit = Questie.db.profile.availableIconLimit
+    local drawnByZone = {}
     if quest.Starts.Item then
         local items = quest.Starts.Item
         for i = 1, #items do
@@ -235,7 +238,7 @@ function AvailableQuests.DrawAvailableQuest(quest) -- prevent recursion
                 for _, npc in ipairs(item.npcDrops) do
                     local no = QuestieDB:GetNPC(npc)
                     if limit == 0 or added < limit then
-                        added = added + _AddStarter(no, quest, "im_" .. npc, (limit == 0 and 0) or (limit - added))
+                        added = added + _AddStarter(no, quest, "im_" .. npc, (limit == 0 and 0) or (limit - added), drawnByZone)
                     else
                         QuestieTooltips:RegisterQuestStartTooltip(quest.Id, no.name, npc, "m_" .. npc, "itemFromMonster")
                     end
@@ -245,7 +248,7 @@ function AvailableQuests.DrawAvailableQuest(quest) -- prevent recursion
                 for _, obj in ipairs(item.objectDrops) do
                     local oo = QuestieDB:GetObject(obj)
                     if limit == 0 or added < limit then
-                        added = added + _AddStarter(oo, quest, "io_" .. obj, (limit == 0 and 0) or (limit - added))
+                        added = added + _AddStarter(oo, quest, "io_" .. obj, (limit == 0 and 0) or (limit - added), drawnByZone)
                     else
                         QuestieTooltips:RegisterQuestStartTooltip(quest.Id, oo.name, obj, "o_" .. obj, "itemFromObject")
                     end
@@ -265,7 +268,7 @@ function AvailableQuests.DrawAvailableQuest(quest) -- prevent recursion
             end
 
             if limit == 0 or added < limit then
-                added = added + _AddStarter(obj, quest, "o_" .. obj.id, (limit == 0 and 0) or (limit - added))
+                added = added + _AddStarter(obj, quest, "o_" .. obj.id, (limit == 0 and 0) or (limit - added), drawnByZone)
             else
                 QuestieTooltips:RegisterQuestStartTooltip(quest.Id, obj.name, obj.id, "o_" .. obj.id, "Object")
             end
@@ -288,7 +291,7 @@ function AvailableQuests.DrawAvailableQuest(quest) -- prevent recursion
             availableQuestsByNpc[npc.id][quest.Id] = true
 
             if limit == 0 or added < limit then
-                added = added + _AddStarter(npc, quest, "m_" .. npc.id, (limit == 0 and 0) or (limit - added))
+                added = added + _AddStarter(npc, quest, "m_" .. npc.id, (limit == 0 and 0) or (limit - added), drawnByZone)
             else
                 QuestieTooltips:RegisterQuestStartTooltip(quest.Id, npc.name, npc.id, "m_" .. npc.id, "NPC")
             end
@@ -757,8 +760,9 @@ end
 ---@param quest Quest A Quest from QuestieDB.
 ---@param tooltipKey string The tooltip key. For objects it's "o_<ID>", for NPCs it's "m_<ID>", for items it's "im_<ID>" or "io_<ID".
 ---@param limit number The number of icons left to draw before the limit set in AvailableQuests.DrawAvailableQuest is reached. Zero means no limit.
+---@param drawnByZone table<AreaId, CoordPair[]> Locations already drawn for this quest.
 ---@return number added The amount of notes that were added (excluding waypoints)
-_AddStarter = function(starter, quest, tooltipKey, limit)
+_AddStarter = function(starter, quest, tooltipKey, limit, drawnByZone)
     if (not starter) then
         return 0
     end
@@ -798,11 +802,14 @@ _AddStarter = function(starter, quest, tooltipKey, limit)
     local added = 0
     for zone, spawns in pairs(starter.spawns or {}) do
         local alreadyAddedSpawns = {}
+        local drawnSpawns = drawnByZone[zone] or {}
+        drawnByZone[zone] = drawnSpawns
         if (zone and spawns) then
             local coords
             for spawnIndex = 1, #spawns do
                 coords = spawns[spawnIndex]
-                if (#spawns == 1 or _HasProperDistanceToAlreadyAddedSpawns(coords, alreadyAddedSpawns)) and (limit == 0 or limit - added > 0) then
+                if (limit == 0 or limit - added > 0) and (#spawns == 1
+                    or _HasProperDistanceToAlreadyAddedSpawns(coords, alreadyAddedSpawns, Questie.db.profile.spawnFilterDistance)) then
                     ---@type IconData
                     local data = {
                         Id = quest.Id,
@@ -826,7 +833,7 @@ _AddStarter = function(starter, quest, tooltipKey, limit)
                                 added = added + 1
                             end
                         end
-                    else
+                    elseif _HasProperDistanceToAlreadyAddedSpawns(coords, drawnSpawns, MIN_QUEST_STARTER_DISTANCE) then
                         local icon = QuestieMap:DrawWorldIcon(data, zone, coords[1], coords[2], coords[3])
                         if starter.waypoints then
                             -- This is only relevant for waypoint drawing
@@ -837,6 +844,7 @@ _AddStarter = function(starter, quest, tooltipKey, limit)
                         end
                         if icon then
                             tinsert(alreadyAddedSpawns, coords)
+                            tinsert(drawnSpawns, coords)
                             added = added + 1
                         end
                     end
@@ -877,11 +885,9 @@ _AddStarter = function(starter, quest, tooltipKey, limit)
     return added
 end
 
-_HasProperDistanceToAlreadyAddedSpawns = function(coords, alreadyAddedSpawns)
+_HasProperDistanceToAlreadyAddedSpawns = function(coords, alreadyAddedSpawns, minimumDistance)
     for _, alreadyAdded in pairs(alreadyAddedSpawns) do
-        local distance = QuestieLib.GetSpawnDistance(alreadyAdded, coords)
-        -- 28 seems like a good distance. The NPC Denalan in Teldrassil shows both spawns for the quests
-        if distance < Questie.db.profile.spawnFilterDistance then
+        if QuestieLib.GetSpawnDistance(alreadyAdded, coords) < minimumDistance then
             return false
         end
     end

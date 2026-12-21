@@ -20,7 +20,8 @@ local IsItemInRange = C_Item.IsItemInRange or IsItemInRange
 ---Positions a beta item button without anchoring it to the tracker.
 function TrackerItemButton.SyncDetachedPosition(button, scrollFrame, layoutDirty)
     local line = button.detachedLine
-    local right, top = line:GetRight(), line:GetTop()
+    local region = button.detachedRegion or line
+    local right, top = region:GetRight(), region:GetTop()
     local left, bottom, width, height = scrollFrame:GetRect()
     if layoutDirty or not line:IsVisible() or not right or not top or not left then
         button:Hide()
@@ -30,13 +31,13 @@ function TrackerItemButton.SyncDetachedPosition(button, scrollFrame, layoutDirty
     local scale = line:GetEffectiveScale()
     local scrollRatio = scrollFrame:GetEffectiveScale() / scale
     local buttonScale = scale / UIParent:GetEffectiveScale()
-    local x, y = right + button.detachedOffset, top + 1
-    local size = button:GetWidth()
-    local insetLeft = math.max(0, left * scrollRatio - (x - size))
+    local x, y = right + button.detachedOffset, top + (button.detachedRegion and 0 or 1)
+    local buttonWidth, buttonHeight = button:GetSize()
+    local insetLeft = math.max(0, left * scrollRatio - (x - buttonWidth))
     local insetRight = math.max(0, x - (left + width) * scrollRatio)
     local insetTop = math.max(0, y - (bottom + height) * scrollRatio)
-    local insetBottom = math.max(0, bottom * scrollRatio - (y - size))
-    if insetLeft + insetRight >= size or insetTop + insetBottom >= size then
+    local insetBottom = math.max(0, bottom * scrollRatio - (y - buttonHeight))
+    if insetLeft + insetRight >= buttonWidth or insetTop + insetBottom >= buttonHeight then
         button:Hide()
         return
     end

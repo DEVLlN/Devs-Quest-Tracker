@@ -1,7 +1,7 @@
 ## Interface: 16001
-## Title: DeV's Quest Tracker|cFF00FF00 v12.15.0-dev.3|r
+## Title: DeV's Better Map and Quest Tracker
 ## Author: Aero/Logon/Muehe/TheCrux(BreakBB)/Drejjmit/Dyaxler/Cheeq/TechnoHunter/Yttrium/Everyone else
-## Notes: Unofficial fork of Questie with tracker customization.
+## Notes: Quest tracking and a seamless world map for WoW Forever.
 ## Notes-deDE: Ein Quest-Helfer
 ## Notes-esES: Un asistente de misiones
 ## Notes-esMX: Un asistente de misiones
@@ -22,12 +22,16 @@
 ## Category-ruRU: Задания
 ## Category-zhCN: 任务
 ## Category-zhTW: 任務
-## Version: 12.15.0-dev.3
+## Version: 12.15.5
 ## X-QuestieDB-Contract: 4
-## OptionalDeps: QuestieDB, QuestieTrace, Ace3, CallbackHandler-1.0, HereBeDragons, Krowi_WorldMapButtons, LibDataBroker-1.1, LibDBIcon-1.0, LibSharedMedia-3.0, LibStub
+## Dependencies: QuestieDB
+## OptionalDeps: ShortestPathForever, OpenMap, BetterMap, Leatrix_Maps, BetterMaps, HighFidelityWorldMap, HiddenMaps, Mapster, Magnify, QuestieTrace, Ace3, CallbackHandler-1.0, HereBeDragons, Krowi_WorldMapButtons, LibDataBroker-1.1, LibDBIcon-1.0, LibSharedMedia-3.0, LibStub
 ## LoadSavedVariablesFirst: 1
-## SavedVariables: QuestieConfig, QuestieProfilerEnabled
-## SavedVariablesPerCharacter: QuestieConfigCharacter
+## SavedVariables: QuestieConfig, QuestieProfilerEnabled, DevsBetterMapDB
+## SavedVariablesPerCharacter: QuestieConfigCharacter, DevsBetterMapCharDB
+## AddonCompartmentFunc: DevsBetterMap_OnAddonCompartmentClick
+## AddonCompartmentFuncOnEnter: DevsBetterMap_OnAddonCompartmentEnter
+## AddonCompartmentFuncOnLeave: DevsBetterMap_OnAddonCompartmentLeave
 ## IconTexture: Interface\Icons\INV_Misc_Map_01
 
 # Loader module. First so that every file after it can be timed: the load-time hook lives here,
@@ -258,12 +262,14 @@ Modules\Tracker\TrackerData.lua
 Modules\Tracker\TrackerQuestTooltip.lua
 Modules\Tracker\AchievementTracking.lua
 Modules\Tracker\TrackerAchievements.lua
+Modules\Tracker\TrackerCraftData.lua
 Modules\Tracker\TrackerRecipes.lua
 Modules\Tracker\TrackerMapEligibility.lua
 Modules\Tracker\TrackerLayout.lua
 Modules\Tracker\Sections\RecipeSection.lua
 Modules\Tracker\Sections\ScenarioSection.lua
 Modules\Tracker\Sections\AchievementSection.lua
+Modules\Tracker\TrackerCategoryOrder.lua
 Modules\Tracker\Sections\QuestSection.lua
 Modules\Tracker\QuestieTracker.lua
 Modules\Tracker\QuestAcceptOrder.lua
@@ -303,7 +309,6 @@ Modules\QuestieSlash.lua
 Modules\Options\QuestieOptionsDefaults.lua
 Modules\Options\QuestieOptionsControls.lua
 Modules\Options\QuestieOptionsLayout.lua
-Modules\Options\QuestieOptionsWindow.lua
 Modules\Options\QuestieOptionsEngine.lua
 Modules\Options\QuestieOptionsUtils.lua
 Modules\Options\NativeOptions\NativeOptionsAdvanced.lua
@@ -331,3 +336,87 @@ Public\RegisterOnReady.lua
 
 # Main - Always load Questie.lua last
 Questie.lua
+
+# Better Map (Forever)
+BetterMap\Data\Forever\Client.lua
+BetterMap\Core.lua
+BetterMap\Locales\deDE.lua [AllowLoadTextLocale deDE]
+BetterMap\Locales\esES.lua [AllowLoadTextLocale esES]
+BetterMap\Locales\esMX.lua [AllowLoadTextLocale esMX]
+BetterMap\Locales\frFR.lua [AllowLoadTextLocale frFR]
+BetterMap\Locales\itIT.lua [AllowLoadTextLocale itIT]
+BetterMap\Locales\koKR.lua [AllowLoadTextLocale koKR]
+BetterMap\Locales\ptBR.lua [AllowLoadTextLocale ptBR]
+BetterMap\Locales\ruRU.lua [AllowLoadTextLocale ruRU]
+BetterMap\Locales\zhCN.lua [AllowLoadTextLocale zhCN]
+BetterMap\Locales\zhTW.lua [AllowLoadTextLocale zhTW]
+BetterMap\Data\Forever\Reveal.lua
+BetterMap\Data\Forever\Places.lua
+BetterMap\Data\Forever\DungeonMaps.lua
+BetterMap\Data\Forever\DungeonDrawn.lua
+BetterMap\Data\Forever\DungeonMinimap.lua
+BetterMap\Data\Forever\DungeonBosses.lua
+BetterMap\Data\Forever\Battlegrounds.lua
+BetterMap\Data\Forever\Grade.lua
+BetterMap\Data\Forever\Levels.lua
+BetterMap\Data\Forever\Fishing.lua
+BetterMap\Data\Forever\FlightData.lua
+BetterMap\Data\Forever\Minimap.lua
+BetterMap\Data\Forever\MinimapLOD.lua
+BetterMap\Data\Forever\Caves.lua
+BetterMap\Data\Forever\CaveMinimap.lua
+BetterMap\Data\Forever\Gaps.lua
+BetterMap\Data\Forever\Tiles.lua
+BetterMap\Data\Forever\GapFills.lua
+BetterMap\Data\Forever\GapPlaces.lua
+BetterMap\Data\Forever\Tones.lua
+BetterMap\Data\Forever\ArtEdits.lua
+BetterMap\Data\Forever\Labels.lua
+BetterMap\Data\Forever\Banners.lua
+BetterMap\Data\Forever\Letters.lua
+BetterMap\Data\Forever\ZoneArt.lua
+BetterMap\Data\Forever\Fog.lua
+BetterMap\Data\Forever\Chart.lua
+BetterMap\Data\Forever\Explore.lua
+BetterMap\Data\Forever\TerrainLabels.lua
+BetterMap\Data\Forever\ZoneBorders.lua
+BetterMap\Map\Stitch.lua
+BetterMap\Map\Chart.lua
+BetterMap\Map\WorldMap.lua
+BetterMap\Map\Declutter.lua
+BetterMap\Map\Close.lua
+BetterMap\Map\TerrainLabels.lua
+BetterMap\Map\Extras.lua
+BetterMap\Map\Flights.lua
+BetterMap\Map\Routes.lua
+BetterMap\Map\Explore.lua
+BetterMap\Map\Townsfolk.lua
+BetterMap\Map\QuestPinStyle.lua
+BetterMap\Map\MapIcons.lua
+BetterMap\Map\Quests.lua
+BetterMap\Map\DungeonJournal.lua
+BetterMap\Map\Dungeons.lua
+BetterMap\Map\Battlegrounds.lua
+BetterMap\Map\Paint.lua
+BetterMap\Map\Sketch.lua
+BetterMap\Map\Debug.lua
+BetterMap\Map\Bench.lua
+BetterMap\Map\Gamepad.lua
+BetterMap\Map\PadView.lua
+BetterMap\Map\OwnView.lua
+BetterMap\Map\Report.lua
+BetterMap\Map\Nav.lua
+BetterMap\Map\Combat.lua
+BetterMap\Map\Pins.lua
+BetterMap\Map\Friends.lua
+BetterMap\Map\Window.lua
+BetterMap\Map\Compat.lua
+BetterMap\Map\Panel.lua
+BetterMap\Map\Launcher.lua
+BetterMap\Map\Welcome.lua
+BetterMap\API.lua
+BetterMap\Map\QuestieDB.lua
+BetterMap\Map\OtherAddonIcons.lua
+BetterMap\Map\IconOptions.lua
+Modules\Tracker\QuestLogCategoryView.lua
+BetterMap\Init.lua

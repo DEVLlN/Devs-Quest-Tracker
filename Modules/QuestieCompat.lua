@@ -701,7 +701,7 @@ function QuestieCompat.GetQuestGreenRange()
         -- Blizzard's level-based difficulty check keeps quests green at this offset (<=), despite the API's name.
         return C_QuestLog.GetTrivialRange()
     end
-    print("ERROR: Something went seriously wrong in Questie's GetQuestGreenRange, please tell the devs on Discord or Github.")
+    print("ERROR: Something went seriously wrong in DeV’s Quest Tracker's GetQuestGreenRange, please tell the devs on Discord or Github.")
     return 10 -- default to level 50 in case of missing functions
 end
 

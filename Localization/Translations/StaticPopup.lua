@@ -18,17 +18,17 @@ local staticPopup = {
     },
     -------------------------------------------------------------------------------------------
     -- GameVersionError - "QUESTIE_VERSION_ERROR" Static Popup
-    ["You're trying to use Questie addon"] = {
+    ["You're trying to use DeV’s Quest Tracker addon"] = {
         ["enUS"] = true,
-        ["deDE"] = "Du versuchst das Questie Addon",
-        ["esES"] = "Estás intentando de utilizar el addon Questie",
-        ["esMX"] = "Estás intentando de utilizar el addon Questie",
-        ["frFR"] = "Vous essayez d'utiliser l'add-on Questie.",
+        ["deDE"] = "Du versuchst das DeV’s Quest Tracker Addon",
+        ["esES"] = "Estás intentando de utilizar el addon DeV’s Quest Tracker",
+        ["esMX"] = "Estás intentando de utilizar el addon DeV’s Quest Tracker",
+        ["frFR"] = "Vous essayez d'utiliser l'add-on DeV’s Quest Tracker.",
         ["koKR"] = "퀘스티 애드온을 사용 중입니다",
-        ["ptBR"] = "Você está tentando usar o addon Questie.",
-        ["ruRU"] = "Вы пытаетесь использовать Questie",
-        ["zhCN"] = "你正在尝试使用 Questie 插件",
-        ["zhTW"] = "你正嘗試將 Questie 插件",
+        ["ptBR"] = "Você está tentando usar o addon DeV’s Quest Tracker.",
+        ["ruRU"] = "Вы пытаетесь использовать DeV’s Quest Tracker",
+        ["zhCN"] = "你正在尝试使用 DeV’s Quest Tracker 插件",
+        ["zhTW"] = "你正嘗試將 DeV’s Quest Tracker 插件",
     },
     ["on an unsupported WoW game client!"] = {
         ["enUS"] = true,
@@ -66,17 +66,17 @@ local staticPopup = {
         ["zhCN"] = "不受支持",
         ["zhTW"] = "都不支援",
     },
-    ["Questie only supports"] = {
+    ["DeV’s Quest Tracker only supports"] = {
         ["enUS"] = true,
-        ["deDE"] = "Questie unterstützt nur",
-        ["esES"] = "Questie solo soporta",
-        ["esMX"] = "Questie solo soporta",
-        ["frFR"] = "Questie prend en charge uniquement",
+        ["deDE"] = "DeV’s Quest Tracker unterstützt nur",
+        ["esES"] = "DeV’s Quest Tracker solo soporta",
+        ["esMX"] = "DeV’s Quest Tracker solo soporta",
+        ["frFR"] = "DeV’s Quest Tracker prend en charge uniquement",
         ["koKR"] = "퀘스티는 지원합니다",
-        ["ptBR"] = "Questie suporta apenas",
-        ["ruRU"] = "Questie поддерживает только",
-        ["zhCN"] = "Questie 只支持",
-        ["zhTW"] = "Questie 只支援",
+        ["ptBR"] = "DeV’s Quest Tracker suporta apenas",
+        ["ruRU"] = "DeV’s Quest Tracker поддерживает только",
+        ["zhCN"] = "DeV’s Quest Tracker 只支持",
+        ["zhTW"] = "DeV’s Quest Tracker 只支援",
     },
     ["WoW Classic (Era/Cataclysm)!"] = {
         ["enUS"] = true,

@@ -166,7 +166,7 @@ function QuestieJourney:BuildMainFrame()
         local settingsButton = AceGUI:Create("Button")
         settingsButton:SetWidth(160)
         settingsButton:SetPoint("TOPRIGHT", journeyFrame.frame, "TOPRIGHT", -50, -13)
-        settingsButton:SetText(l10n("Questie Options"))
+        settingsButton:SetText(l10n("DeV’s Quest Tracker Options"))
         settingsButton:SetCallback("OnClick", function()
             QuestieCombatQueue:Queue(function()
                 QuestieJourney:ToggleJourneyWindow()
@@ -188,7 +188,7 @@ end
 -- There are ways to toggle this function before the frame has been created
 function QuestieJourney:ToggleJourneyWindow()
     if (not Questie.started) then
-        print(Questie:Colorize(l10n("Please wait a moment for Questie to finish loading")))
+        print(Questie:Colorize(l10n("Please wait a moment for DeV’s Quest Tracker to finish loading")))
         return
     end
 

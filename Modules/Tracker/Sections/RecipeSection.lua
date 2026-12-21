@@ -40,6 +40,7 @@ function RecipeSection.Draw()
                     reagent.Name .. ": " .. reagent.Collected .. "/" .. reagent.Needed,
                 clickMode = "recipe",
                 target = recipe,
+                objective = reagent,
             })
             if (not line) then
                 return

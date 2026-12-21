@@ -130,6 +130,9 @@ local indoors = GetCVar("minimapZoom")+0 == pins.Minimap:GetZoom() and "outdoor"
 local minimapPinCount, queueFullUpdate = 0, false
 local minimapScale, minimapShape, mapRadius, minimapWidth, minimapHeight, mapSin, mapCos
 local lastZoom, lastFacing, lastXY, lastYY
+-- The fast path updates lastXY every frame. Keep the discovery position separate
+-- so crossing the radius and stopping still admits newly visible pins.
+local sweepX, sweepY, sweepInstance, missingSince
 
 local function drawMinimapPin(pin, data)
     local xDist, yDist = lastXY - data.x, lastYY - data.y
@@ -176,7 +179,7 @@ local function drawMinimapPin(pin, data)
     -- icons will now only float on edge if they have an opacity which is not 0 or if no texture exist.
     data.distanceFromMinimapCenter = dist
     if dist <= 1 or (data.floatOnEdge and ((pin.texture and pin.texture.a and pin.texture.a ~= 0) or pin.texture == nil)) then
-        pin:Show()
+        if not pin:IsShown() then pin:Show() end
         pin:ClearAllPoints()
         pin:SetPoint("CENTER", pins.Minimap, "CENTER", diffX * minimapWidth, -diffY * minimapHeight)
         data.onEdge = (dist > 1)
@@ -221,6 +224,10 @@ local function UpdateMinimapPins(force)
 
     -- check for all values to be available (starting with 7.1.0, instances don't report coordinates)
     if not x or not y or (rotateMinimap and not facing) then
+        local now = GetTime()
+        missingSince = missingSince or now
+        if now - missingSince < 0.18 then return end
+        sweepX, sweepY, sweepInstance = nil, nil, nil
         minimapPinCount = 0
         for pin in pairs(activeMinimapPins) do
             pin:Hide()
@@ -235,7 +242,9 @@ local function UpdateMinimapPins(force)
         force = true
     end
 
-    if x ~= lastXY or y ~= lastYY or diffZoom or facing ~= lastFacing or force then
+    if missingSince then force, missingSince = true, nil end
+    if x ~= sweepX or y ~= sweepY or instanceID ~= sweepInstance or diffZoom or force then
+        sweepX, sweepY, sweepInstance = x, y, instanceID
         -- minimap information
         minimapShape = GetMinimapShape and minimap_shapes[GetMinimapShape() or "ROUND"]
         minimapWidth = pins.Minimap:GetWidth() / 2
@@ -292,7 +301,7 @@ local function UpdateMinimapIconPosition()
     -- we have no active minimap pins, just return early
     if minimapPinCount == 0 then return end
 
-    local x, y = HBD:GetPlayerWorldPosition()
+    local x, y, instance = HBD:GetPlayerWorldPosition()
 
     -- for rotating minimap support
     local facing
@@ -303,7 +312,7 @@ local function UpdateMinimapIconPosition()
     end
 
     -- check for all values to be available (starting with 7.1.0, instances don't report coordinates)
-    if not x or not y or (rotateMinimap and not facing) then
+    if missingSince or instance ~= sweepInstance or not x or not y or (rotateMinimap and not facing) then
         UpdateMinimapPins()
         return
     end
@@ -352,6 +361,58 @@ end
 
 -------------------------------------------------------------------------------------------
 -- WorldMap data provider
+
+local STARTER_DISTANCE = 0.2
+local STARTER_DISTANCE_SQUARED = STARTER_DISTANCE ^ 2
+local starterPins = {}
+local starterRefreshPending = false
+
+local function RefreshStarterPins()
+    starterRefreshPending = false
+    local byArea = {}
+    for icon, pin in pairs(starterPins) do
+        if icon:IsShown() then
+            local area = byArea[icon.AreaID] or {}
+            byArea[icon.AreaID] = area
+            area[#area + 1] = pin
+        end
+    end
+
+    for _, area in pairs(byArea) do
+        table.sort(area, function(a, b)
+            local first, second = a.icon, b.icon
+            if first.x ~= second.x then return first.x < second.x end
+            if first.y ~= second.y then return first.y < second.y end
+            return first.data.Id < second.data.Id
+        end)
+        local visible = {}
+        for _, pin in ipairs(area) do
+            local icon = pin.icon
+            local show = true
+            for i = #visible, 1, -1 do
+                local other = visible[i]
+                local dx, dy = (icon.x - other.x) * 1.5, icon.y - other.y
+                if dx >= STARTER_DISTANCE then break end
+                if dx * dx + dy * dy < STARTER_DISTANCE_SQUARED then
+                    show = false
+                    break
+                end
+            end
+            if show then visible[#visible + 1] = icon end
+            -- Keep the icon registered so the shared map tooltip still lists its quest.
+            pin:SetShown(show)
+        end
+    end
+end
+
+function pins.QueueStarterRefresh(icon)
+    if starterPins[icon] and not starterRefreshPending then
+        starterRefreshPending = true
+        C_Timer.After(0, function()
+            if starterRefreshPending then RefreshStarterPins() end
+        end)
+    end
+end
 
 -- setup pin pool
 worldmapPinsPool.parent = WorldMapFrame:GetCanvas()
@@ -406,12 +467,32 @@ worldmapProvider.forceUpdate = false -- Put into worldmapProvider to allow addon
 function worldmapProvider:RefreshAllData(fromOnShow)
     local mapId = self:GetMap():GetMapID()
     if(lastUiMapId ~= mapId or worldmapProvider.forceUpdate) then
-        self:RemoveAllData()
         local cacheMap = self:GetMap()
-        local uiMapID = cacheMap:GetMapID()
-        for icon, data in pairs(worldmapPins) do
-            self:HandlePin(icon, data, uiMapID, cacheMap)
+        local retained
+        if self.GetStitchedPinPosition then
+            retained = {}
+            -- Forever's MapCanvas refreshes data providers with their existing pin pools.
+            -- Keep the same frames for icons that are eligible on both maps so they
+            -- keep their stacking order and grouped quest starters stay hidden.
+            for pin in cacheMap:EnumeratePinsByTemplate(WORLDMAP_PIN_TEMPLATE) do
+                local icon = pin.icon
+                local data = icon and worldmapPins[icon]
+                local x, y
+                if data then x, y = self:GetStitchedPinPosition(icon, data, mapId) end
+                if x and y then
+                    pin:SetPosition(x, y)
+                    retained[icon] = true
+                else
+                    cacheMap:RemovePin(pin)
+                end
+            end
+        else
+            self:RemoveAllData()
         end
+        for icon, data in pairs(worldmapPins) do
+            if not (retained and retained[icon]) then self:HandlePin(icon, data, mapId, cacheMap) end
+        end
+        if retained and starterRefreshPending then RefreshStarterPins() end
         --DEFAULT_CHAT_FRAME:AddMessage(mapId .. " - " .. lastUiMapId .. " : " .. tostring(worldmapProvider.forceUpdate));
         lastUiMapId = mapId;
         worldmapProvider.forceUpdate = false;
@@ -506,6 +587,11 @@ function worldmapProviderPin:OnLoad()
 end
 
 function worldmapProviderPin:OnAcquired(icon, x, y, frameLevelType)
+    local fixedBadge = (Questie and Questie.IsForever) or icon.fixedMapBadgeSize ~= nil
+    if fixedBadge ~= (self.fixedQuestBadge or false) then
+        self.fixedQuestBadge = fixedBadge
+        self:SetScalingLimits(1, 1, fixedBadge and 1 or 1.2)
+    end
     self:UseFrameLevelType(frameLevelType or "PIN_FRAME_LEVEL_AREA_POI")
     self:SetPosition(x, y)
 
@@ -515,10 +601,16 @@ function worldmapProviderPin:OnAcquired(icon, x, y, frameLevelType)
     icon:ClearAllPoints()
     icon:SetPoint("CENTER", self, "CENTER")
     icon:Show()
+    if icon.data and icon.data.Type == "available" and icon.AreaID and icon.x and icon.y then
+        starterPins[icon] = self
+        pins.QueueStarterRefresh(icon)
+    end
 end
 
 function worldmapProviderPin:OnReleased()
     if self.icon then
+        pins.QueueStarterRefresh(self.icon)
+        starterPins[self.icon] = nil
         if worldmapIconPins[self.icon] == self then -- Questie modification
             worldmapIconPins[self.icon] = nil
         end
@@ -545,15 +637,18 @@ local function UpdateWorldMap()
     worldmapProvider:RefreshAllData()
 end
 
-local last_update = 0
+local last_update, sinceMotion = 0, 0
 local function OnUpdateHandler(frame, elapsed)
     last_update = last_update + elapsed
 
     -- skip updates while the minimap is hidden
     if pins.Minimap and not pins.Minimap:IsVisible() then return end
 
-    -- check for a full update every second, so pins coming in range get properly rendered
-    if last_update > 1 or queueFullUpdate then
+    -- Poll at 60 Hz at most. At rest no pin geometry is written.
+    sinceMotion = sinceMotion + elapsed
+    if not queueFullUpdate and sinceMotion < 1/60 then return end
+    sinceMotion = 0
+    if last_update > 0.35 or queueFullUpdate or missingSince then
         UpdateMinimapPins(queueFullUpdate)
         last_update = 0
         queueFullUpdate = false

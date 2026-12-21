@@ -64,7 +64,11 @@ describe("LineBuilder", function()
         Questie.db.profile.trackerQuestPadding = 2
 
         TrackerLayout = QuestieLoader:ImportModule("TrackerLayout")
-        TrackerLayout.GetMargins = function() return {left = 14, right = 30, quest = 20, objective = 30, itemButtonSize = 24, expandQuestRight = 15, buttonSize = 15, playButtonRight = 13, playButtonSize = 17, focusButtonRight = 9} end
+        TrackerLayout.GetMargins = function()
+            return {left = 14, right = 30, quest = 20, objective = 30, itemButtonSize = 24,
+                expandQuestRight = 15, buttonSize = 15, playButtonRight = 13, playButtonSize = 17,
+                focusButtonRight = 9, focusButtonSize = 15}
+        end
         TrackerLayout.GetBaseFrameWidth = function() return 400 end
         TrackerLayout.UpdateWidth = function(width) updatedWidths[#updatedWidths + 1] = width end
         TrackerLayout.TrackLineWidth = function(width) trackedWidths[#trackedWidths + 1] = width end
@@ -99,6 +103,13 @@ describe("LineBuilder", function()
             assert.spy(line.playButton.Hide).was.called()
             assert.spy(line.expandZone.SetMode).was.called_with(match._, 1)
             assert.spy(line.label.SetText).was.called_with(match._, "|cFFC0C0C0Elwynn Forest|r")
+        end)
+
+        it("sets drag eligibility for the current header when a line is reused", function()
+            local line = LineBuilder.AddHeader({key = "Elwynn Forest", text = "Elwynn Forest", sortable = true})
+            assert.is_true(line.expandZone.sortable)
+            LineBuilder.AddHeader({key = "Achievements", text = "Achievements"})
+            assert.is_nil(line.expandZone.sortable)
         end)
 
         it("should show the collapsed text of a collapsed zone", function()
@@ -214,7 +225,7 @@ describe("LineBuilder", function()
 
             assert.spy(line.SetMode).was.called_with(match._, "quest")
             assert.spy(line.SetOnClick).was.called_with(match._, "recipe")
-            assert.spy(line.SetRecipe).was.called_with(match._, recipe)
+            assert.spy(line.SetRecipe).was.called_with(match._, recipe, nil)
             assert.spy(line.SetQuest).was.not_called()
             assert.spy(line.expandQuest.Hide).was.called()
             assert.spy(line.expandQuest.Show).was.not_called()
@@ -329,11 +340,12 @@ describe("LineBuilder", function()
         end)
 
         it("should set up a recipe objective", function()
-            local line = LineBuilder.AddObjective({text = "Text", clickMode = "recipe", target = recipe})
+            local reagent = {ItemId = 2672}
+            local line = LineBuilder.AddObjective({text = "Text", clickMode = "recipe", target = recipe, objective = reagent})
 
             assert.spy(line.SetMode).was.called_with(match._, "objective")
             assert.spy(line.SetOnClick).was.called_with(match._, "recipe")
-            assert.spy(line.SetRecipe).was.called_with(match._, recipe)
+            assert.spy(line.SetRecipe).was.called_with(match._, recipe, reagent)
             assert.spy(line.SetQuest).was.not_called()
             assert.spy(line.expandZone.Hide).was.called()
             assert.spy(line.expandQuest.Hide).was.called()

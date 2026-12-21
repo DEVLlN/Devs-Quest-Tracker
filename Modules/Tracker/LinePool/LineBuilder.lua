@@ -14,6 +14,7 @@ local TrackerUtils = QuestieLoader:ImportModule("TrackerUtils")
 ---@field key string The collapsedZones key, e.g. "Elwynn Forest", "Achievements" or "Recipes"
 ---@field text string The shown text, e.g. "Achievements: 3/10"
 ---@field collapsedText string? Defaults to text .. " +"
+---@field sortable boolean? Whether the header can be manually reordered
 ---@field questZone boolean? Whether this is a quest group eligible for zone auto-expansion
 
 --- Zero out the minAllQuestsInZone table of a zone, when it holds no more quest ids.
@@ -39,11 +40,11 @@ end
 ---@param line TrackerLineFrame
 ---@param clickMode LineClickMode
 ---@param target table The quest, achievement or recipe stored on the line
----@param objective table?
+---@param objective table? The quest objective or the tracked recipe reagent
 local function _SetTarget(line, clickMode, target, objective)
     line:SetOnClick(clickMode)
     if clickMode == "recipe" then
-        line:SetRecipe(target)
+        line:SetRecipe(target, objective)
     else
         line:SetQuest(target)
         line:SetObjective(objective)
@@ -66,6 +67,7 @@ function LineBuilder.AddHeader(options)
         collapsed = Questie.db.char.collapsedZones[options.key] == true
     end
     line.expandZone.isQuestZone = options.questZone
+    line.expandZone.sortable = options.sortable
 
     line:SetMode("zone")
     line:SetZone(options.key)
@@ -193,7 +195,7 @@ end
 ---@field text string
 ---@field clickMode LineClickMode
 ---@field target table The quest, achievement or recipe stored on the line
----@field objective table? The quest objective, for combat text updates
+---@field objective table? The quest objective or the tracked recipe reagent
 ---@field marginLeft number? Defaults to TrackerLayout.GetMargins().objective
 ---@field rightInset number? Room for quest item buttons on the right
 

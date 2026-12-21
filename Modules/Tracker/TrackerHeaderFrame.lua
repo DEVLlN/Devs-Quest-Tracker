@@ -28,6 +28,11 @@ local l10n = QuestieLoader:ImportModule("l10n")
 ---@type QuestieOptionsEngine
 local QuestieOptionsEngine = QuestieLoader:ImportModule("QuestieOptionsEngine")
 
+---@type TrackerCategoryOrder
+local TrackerCategoryOrder = QuestieLoader:ImportModule("TrackerCategoryOrder")
+---@type QuestieTracker
+local QuestieTracker = QuestieLoader:ImportModule("QuestieTracker")
+
 local LSM30 = LibStub("LibSharedMedia-3.0")
 
 local headerFrame, trackerBaseFrame
@@ -44,6 +49,8 @@ local CLASSIC_TOGGLE_WIDTH = 13
 local CLASSIC_TOGGLE_HEIGHT = 14
 local CLASSIC_TOGGLE_INSET = 6
 local CLASSIC_TOGGLE_LABEL_GAP = 5
+local SORT_BUTTON_WIDTH = 30
+local SORT_BUTTON_GAP = 2
 local CLASSIC_TOGGLE_SPACE = CLASSIC_TOGGLE_WIDTH + CLASSIC_TOGGLE_INSET + CLASSIC_TOGGLE_LABEL_GAP
 
 local function _HasAtlas(atlas)
@@ -57,17 +64,25 @@ local function _UpdateClassicHeaderWidth()
 
     local trackedQuests = headerFrame.trackedQuests
     local width = math.max(1, trackerBaseFrame:GetWidth())
-    local clickWidth = math.max(1, width - headerFrame.classicTitleInset)
+    local titlePadding = math.max(headerFrame.classicTitleInset,
+        headerFrame.classicToggleSpace + SORT_BUTTON_WIDTH + SORT_BUTTON_GAP)
     headerFrame.classicArt:SetWidth(width * headerFrame.classicArtWidthScale)
-    trackedQuests:SetWidth(clickWidth)
-    trackedQuests.label:SetWidth(math.max(1, clickWidth - headerFrame.classicToggleSpace))
+    trackedQuests:SetWidth(math.max(1, width - headerFrame.classicTitleInset))
+    local label = trackedQuests.label
+    label:ClearAllPoints()
+    label:SetPoint("TOP", headerFrame, "TOPLEFT", width / 2, headerFrame.classicTitleOffsetY)
+    label:SetWidth(math.max(1, width - 2 * titlePadding))
 end
 
 local function _IsHeaderHovered(frame)
     return frame:IsMouseOver() or frame.trackedQuests:IsMouseOver() or frame.questieIcon:IsMouseOver()
 end
 
-local function _FadeHeaderOptionsButton(frame, elapsed)
+local function _UpdateHeaderHover(frame, elapsed)
+    local titleHovered = frame.trackedQuests:IsMouseOver()
+        or (frame.sortButton:IsShown() and frame.sortButton:IsMouseOver())
+    frame.sortButton:SetShown(titleHovered)
+    if not frame.fadeOptionsButton then return end
     local icon = frame.questieIcon
     local alpha = icon:GetAlpha()
     local step = elapsed / 0.16
@@ -228,6 +243,32 @@ function TrackerHeaderFrame.Initialize(baseFrame, OnTrackedQuestClick)
 
     trackedQuests:SetScript("OnDragStart", TrackerBaseFrame.OnDragStart)
     trackedQuests:SetScript("OnDragStop", TrackerBaseFrame.OnDragStop)
+    -- Keep the sort button above the clickable title when their hit areas overlap.
+    local sortButton = CreateFrame("Button", nil, trackedQuests)
+    sortButton:SetSize(SORT_BUTTON_WIDTH, 16)
+    sortButton:EnableMouse(true)
+    sortButton:RegisterForClicks("LeftButtonUp")
+    sortButton:SetNormalFontObject("GameFontNormalSmall")
+    sortButton:SetHighlightFontObject("GameFontHighlightSmall")
+    sortButton:SetText("A-Z")
+    sortButton:SetScript("OnEnter", function(self)
+        TrackerFadeTicker.Unfade()
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(l10n("Sort Quest Categories A-Z"))
+        GameTooltip:Show()
+    end)
+    sortButton:SetScript("OnLeave", function()
+        GameTooltip:Hide()
+        TrackerFadeTicker.Fade()
+    end)
+    sortButton:SetScript("OnClick", function()
+        TrackerCategoryOrder.ResetGroups()
+        QuestieCombatQueue:Queue(function() QuestieTracker:Update() end)
+        QuestieOptionsEngine:QueueRefresh()
+    end)
+    sortButton:Hide()
+    headerFrame.sortButton = sortButton
+
     trackedQuests:SetScript("OnEnter", TrackerFadeTicker.Unfade)
     trackedQuests:SetScript("OnLeave", TrackerFadeTicker.Fade)
 
@@ -243,6 +284,7 @@ function TrackerHeaderFrame.Initialize(baseFrame, OnTrackedQuestClick)
     end
 
     headerFrame:SetFrameLevel(0)
+    sortButton:SetFrameLevel(trackedQuests:GetFrameLevel() + 1)
 
     headerFrame:Hide()
 
@@ -268,6 +310,7 @@ function TrackerHeaderFrame:Update()
         local classicTitleInset = showHeaderIcon and (iconOffsetX + trackerFontSizeHeader + HEADER_LABEL_GAP * scale)
             or CLASSIC_TITLE_INSET * scale
         headerFrame.classicTitleInset = classicTitleInset
+        headerFrame.classicTitleOffsetY = iconOffsetY
         headerFrame.classicToggleSpace = CLASSIC_TOGGLE_SPACE * scale
         headerFrame.classicTheme = classicTheme
         headerFrame.classicArt:SetShown(classicTheme)
@@ -315,16 +358,23 @@ function TrackerHeaderFrame:Update()
         trackedQuests:ClearAllPoints()
         local headerExtraWidth = trackerFontSizeHeader
         if classicTheme then
-            label:SetPoint("TOPLEFT", headerFrame, "TOPLEFT", classicTitleInset, iconOffsetY)
+            label:SetJustifyH("CENTER")
             trackedQuests:SetHeight(height)
             trackedQuests:SetPoint("TOPLEFT", headerFrame, "TOPLEFT", classicTitleInset, 0)
             headerExtraWidth = classicTitleInset + headerFrame.classicToggleSpace
         else
+            label:SetJustifyH("LEFT")
             label:SetPoint("TOPLEFT", headerFrame.questieIcon, "TOPRIGHT", HEADER_LABEL_GAP, 0)
             trackedQuests:SetHeight(trackerFontSizeHeader)
             trackedQuests:SetPoint("TOPLEFT", headerFrame.questieIcon, "TOPRIGHT", HEADER_LABEL_GAP, 0)
         end
         local labelWidth = label:GetUnboundedStringWidth()
+        headerFrame.sortButton:ClearAllPoints()
+        if classicTheme then
+            headerFrame.sortButton:SetPoint("RIGHT", trackedQuests.classicToggle, "LEFT", -SORT_BUTTON_GAP, 0)
+        else
+            headerFrame.sortButton:SetPoint("LEFT", trackedQuests, "RIGHT")
+        end
         trackedQuests:SetWidth(labelWidth)
         trackedQuests:SetMode(expanded and 1 or 0)
         trackedQuests:Show()
@@ -336,18 +386,14 @@ function TrackerHeaderFrame:Update()
 
         TrackerHeaderFrame.PositionTrackerHeaderFrame(headerFrame, trackerBaseFrame)
 
-        local fadeOptionsButton = showHeaderIcon and Questie.db.profile.trackerFadeHeaderOptionsButton
-        if fadeOptionsButton then
-            if not headerFrame:GetScript("OnUpdate") then
-                headerFrame.questieIcon:SetAlpha(_IsHeaderHovered(headerFrame) and 1 or 0)
-                headerFrame:SetScript("OnUpdate", _FadeHeaderOptionsButton)
-            end
-        else
-            headerFrame:SetScript("OnUpdate", nil)
-            headerFrame.questieIcon:SetAlpha(1)
+        headerFrame.fadeOptionsButton = showHeaderIcon and Questie.db.profile.trackerFadeHeaderOptionsButton
+        if not headerFrame:GetScript("OnUpdate") or not headerFrame.fadeOptionsButton then
+            headerFrame.questieIcon:SetAlpha((not headerFrame.fadeOptionsButton or _IsHeaderHovered(headerFrame)) and 1 or 0)
         end
+        headerFrame:SetScript("OnUpdate", _UpdateHeaderHover)
 
-        QuestieCompat.SetResizeBounds(trackerBaseFrame, headerFrame.trackedQuests.label:GetUnboundedStringWidth(), trackerFontSizeHeader)
+        QuestieCompat.SetResizeBounds(trackerBaseFrame,
+            labelWidth + headerExtraWidth + SORT_BUTTON_WIDTH, trackerFontSizeHeader)
     else
         headerFrame.classicTheme = false
         headerFrame:SetScript("OnUpdate", nil)

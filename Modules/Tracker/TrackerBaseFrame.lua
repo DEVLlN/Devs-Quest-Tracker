@@ -147,7 +147,7 @@ function TrackerBaseFrame.Initialize()
 
         if (not result) then
             Questie.db.profile.TrackerLocation = nil
-            Questie:Print(l10n("Questie tracker in invalid location, resetting..."))
+            Questie:Print(l10n("DeV’s Quest Tracker tracker in invalid location, resetting..."))
             Questie.Debug(Questie.DEBUG_CRITICAL, "Resetting reason:", reason)
 
             local result2, _ = pcall(baseFrame.SetPoint, baseFrame, unpack({ QuestieCompat.GetWatchFramePoint() }))
@@ -164,7 +164,7 @@ function TrackerBaseFrame.Initialize()
 
         if not result then
             Questie.db.profile.TrackerLocation = nil
-            Questie:Print(l10n("Questie tracker in invalid location, resetting..."))
+            Questie:Print(l10n("DeV’s Quest Tracker tracker in invalid location, resetting..."))
             Questie.Debug(Questie.DEBUG_CRITICAL, "Resetting reason:", reason)
             TrackerBaseFrame:SetSafePoint()
         end

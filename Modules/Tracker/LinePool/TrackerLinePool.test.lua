@@ -12,12 +12,134 @@ describe("TrackerLinePool", function()
         TrackerData.GetObjectiveText = spy.new(function() return "Updated objective text" end)
         TrackerQuestTooltip = QuestieLoader:ImportModule("TrackerQuestTooltip")
         TrackerQuestTooltip.Show, TrackerQuestTooltip.Hide = spy.new(function() end), spy.new(function() end)
+        QuestieLoader:ImportModule("TrackerCategoryDrag").Cancel = spy.new(function() end)
         dofile("Modules/Tracker/LinePool/TrackerLinePool.lua")
         TrackerLinePool = QuestieLoader:ImportModule("TrackerLinePool")
     end)
 
     after_each(function()
         Questie.db.profile.trackerColorObjectives = originalObjectiveColor
+    end)
+
+    it("cancels the category preview before the line pool resets", function()
+        local originalEnabled, originalLockdown = Questie.db.profile.trackerEnabled, InCombatLockdown
+        Questie.db.profile.trackerEnabled = true
+        _G.InCombatLockdown = function() return false end
+        TrackerLinePool.ResetLinesForChange()
+        assert.spy(QuestieLoader:ImportModule("TrackerCategoryDrag").Cancel).was.called(1)
+        Questie.db.profile.trackerEnabled, _G.InCombatLockdown = originalEnabled, originalLockdown
+    end)
+
+    it("targets the clicked enemy and prefers its nearest living nameplate", function()
+        local trackerLine = QuestieLoader:ImportModule("TrackerLine")
+        local trackerItemButton = QuestieLoader:ImportModule("TrackerItemButton")
+        local originalNew, originalSync = trackerLine.New, trackerItemButton.SyncDetachedPosition
+        local oldCreateFrame, oldDriver = CreateFrame, RegisterStateDriver
+        local oldForever, oldLockdown, oldMaxQuests = Questie.IsForever, InCombatLockdown, C_QuestLog.GetMaxNumQuestsCanAccept
+        local frames, inCombat = {}, false
+        local unitGlobals = {"C_NamePlate", "UnitPosition", "UnitName", "UnitIsPlayer", "UnitCanAttack",
+            "UnitIsDeadOrGhost", "IsModifierKeyDown"}
+        local oldUnitGlobals = {}
+        for _, name in ipairs(unitGlobals) do
+            oldUnitGlobals[name] = _G[name]
+        end
+        local function noop() end
+        local function restore()
+            trackerLine.New, trackerItemButton.SyncDetachedPosition = originalNew, originalSync
+            CreateFrame, RegisterStateDriver = oldCreateFrame, oldDriver
+            Questie.IsForever, InCombatLockdown, C_QuestLog.GetMaxNumQuestsCanAccept = oldForever, oldLockdown, oldMaxQuests
+            for _, name in ipairs(unitGlobals) do
+                _G[name] = oldUnitGlobals[name]
+            end
+        end
+
+        local ok, err = pcall(function()
+            function CreateFrame()
+                local frame = {
+                    Show = function(self) self.shown = true end,
+                    Hide = function(self) self.shown = false end,
+                    SetScript = function(self, script, callback) self[script] = callback end,
+                    SetAttribute = function(self, key, value) self[key] = value end,
+                    GetAttribute = function(self, key) return self[key] end,
+                    RegisterForClicks = noop, RegisterForDrag = noop, SetFrameStrata = noop, SetFrameLevel = noop, HookScript = noop,
+                    GetWidth = function() return 120 end, GetHeight = function() return 12 end,
+                }
+                frames[#frames + 1] = frame
+                return frame
+            end
+            RegisterStateDriver = spy.new(noop)
+            InCombatLockdown = function() return inCombat end
+            C_QuestLog.GetMaxNumQuestsCanAccept = function() return 0 end
+            Questie.IsForever = true
+            local positions = {player = 0, nameplate1 = 1, nameplate2 = 10, nameplate3 = 5, nameplate4 = 2}
+            C_NamePlate = {GetNamePlates = function()
+                return {{namePlateUnitToken = "nameplate1"}, {namePlateUnitToken = "nameplate2"},
+                    {namePlateUnitToken = "nameplate3"}, {namePlateUnitToken = "nameplate4"}}
+            end}
+            UnitPosition = function(unit) return positions[unit], 0, 0, 1 end
+            UnitName = function(unit) return unit == "nameplate4" and "Hill Troll" or "Forest Troll" end
+            UnitIsPlayer = function() return false end
+            UnitCanAttack = function(_, unit) return unit ~= "target" end
+            UnitIsDeadOrGhost = function(unit) return unit == "nameplate1" end
+            IsModifierKeyDown = function() return false end
+            trackerLine.New = function()
+                return {
+                    label = {GetSize = function() return 120, 12 end},
+                    IsVisible = function() return true end,
+                    GetFrameStrata = function() return "MEDIUM" end,
+                    GetFrameLevel = function() return 1 end,
+                }
+            end
+            trackerItemButton.SyncDetachedPosition = function(button) button:Show() end
+
+            local init = coroutine.create(function() TrackerLinePool.Initialize({}) end)
+            while coroutine.status(init) ~= "dead" do
+                assert(coroutine.resume(init))
+            end
+
+            local root = frames[1]
+            assert.spy(RegisterStateDriver).was.called_with(root, "visibility", "[combat] hide; show")
+            local line = TrackerLinePool.GetNextLine()
+            line.mode, line.targetName = "objective", "Forest Troll"
+            local secondLine = TrackerLinePool.GetNextLine()
+            secondLine.mode, secondLine.targetName = "objective", "Hill Troll"
+            root:OnUpdate()
+            local button = frames[2]
+            assert.is_true(button.shown)
+            button:PreClick("LeftButton", false)
+            assert.are.equal(
+                "/stopmacro [mod]\n/cleartarget\n/target [@nameplate3,exists,harm,nodead] nameplate3\n"
+                    .. "/targetexact [noexists] Forest Troll\n/cleartarget [dead][exists,noharm]\n"
+                    .. "/stopmacro [noexists]\n/ping [@target,exists,harm,nodead] 1",
+                button.macrotext1)
+            assert.is_nil(button.PostClick)
+            local secondButton = frames[3]
+            secondButton:PreClick("LeftButton", false)
+            assert.is_truthy(secondButton.macrotext1:find("[@nameplate4,exists,harm,nodead]", 1, true))
+            assert.is_truthy(secondButton.macrotext1:find("/targetexact [noexists] Hill Troll", 1, true))
+            assert.is_nil(secondButton.macrotext1:find("Forest Troll", 1, true))
+
+            C_NamePlate.GetNamePlates = function() return {{namePlateUnitToken = "nameplate1"}} end
+            button:PreClick("LeftButton", false)
+            assert.is_nil(button.macrotext1:find("nameplate1", 1, true))
+            assert.is_nil(button.macrotext1:find("/targetlasttarget", 1, true))
+            assert.is_truthy(button.macrotext1:find("/cleartarget [dead][exists,noharm]", 1, true))
+
+            assert.are.equal(3, #frames)
+
+            line.targetName = nil
+            inCombat = true
+            root:OnUpdate()
+            assert.is_true(button.shown) -- The secure parent owns combat visibility.
+            inCombat = false
+            root:OnUpdate()
+            assert.is_false(button.shown)
+            secondLine.mode = "quest"
+            root:OnUpdate()
+            assert.is_false(secondButton.shown)
+        end)
+        restore()
+        assert(ok, err)
     end)
 
     describe("UpdateQuestLines", function()
@@ -195,6 +317,23 @@ describe("TrackerLinePool", function()
             _G.C_QuestLog = originalQuestLog
         end)
 
+        it("keeps row brightness and tooltips steady while dragging a category", function()
+            local drag = QuestieLoader:ImportModule("TrackerCategoryDrag")
+            local previous = drag.IsActive
+            drag.IsActive = function() return true end
+            lines[1].alpha, lines[2].alpha = 0.35, 1
+            lines[2].mouseOver = true
+
+            TrackerLinePool.OnHighlightEnter(lines[2])
+            TrackerLinePool.OnHighlightLeave()
+            TrackerLinePool.RefreshHighlight()
+            drag.IsActive = previous
+
+            assert.are.same({0.35, 1, 1}, {lines[1].alpha, lines[2].alpha, lines[3].alpha})
+            assert.spy(TrackerQuestTooltip.Hide).was.not_called()
+            assert.spy(TrackerQuestTooltip.Show).was.not_called()
+        end)
+
         it("should highlight the quest of the line now under the mouse after a redraw", function()
             local quest, otherQuest = {Id = 1}, {Id = 2}
             lines[1].Quest, lines[2].Quest, lines[3].Quest = quest, otherQuest, quest
@@ -282,4 +421,19 @@ describe("TrackerLinePool", function()
     it("should not expose UpdateQuestTitleLines, which Spoken uses to inject its own tracker play buttons", function()
         assert.is_nil(TrackerLinePool.UpdateQuestTitleLines)
     end)
+    it("lights only the linked quest and clears its highlight", function()
+        local texture = {SetAllPoints=function() end, SetColorTexture=function() end}
+        function texture:Show() self.shown = true end
+        function texture:Hide() self.shown = false end
+        local line = {Quest={Id=3}, IsVisible=function() return true end, CreateTexture=function() return texture end}
+        TrackerLinePool.AddQuestLine(3, line)
+        TrackerLinePool.HighlightFromMap(3)
+        assert.is_true(texture.shown)
+        TrackerLinePool.HighlightFromMap(nil)
+        assert.is_false(texture.shown)
+        line.Quest.Id = 4
+        TrackerLinePool.HighlightFromMap(3)
+        assert.is_false(texture.shown)
+    end)
+
 end)

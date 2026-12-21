@@ -26,13 +26,13 @@ function Tutorial.ShowRunes()
     baseFrame:SetBackdropBorderColor(1, 1, 1, 1)
 
     local titleText = baseFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    titleText:SetText(l10n("Welcome to Questie"))
+    titleText:SetText(l10n("Welcome to DeV’s Quest Tracker"))
     titleText:SetFont(STANDARD_TEXT_FONT, 16)
     titleText:SetPoint("TOP", 0, -10)
 
     local customText = baseFrame:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     customText:SetText(
-        l10n("Questie can show you the locations of runes for your class from previous SoD Phases.\n\n") ..
+        l10n("DeV’s Quest Tracker can show you the locations of runes for your class from previous SoD Phases.\n\n") ..
         l10n("Rune locations are marked with the following symbol:")
     )
     customText:SetPoint("TOP", 0, -35)

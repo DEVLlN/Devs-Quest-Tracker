@@ -61,8 +61,8 @@ function QuestieOptionsEngine.tabs.general:Initialize()
                     filterQuestieAnnounce = {
                         type = "checkbox",
                         order = 7.1,
-                        title = "Questie ShutUp!",
-                        description = "Remove all Questie chat messages coming from other players and disable sending your own.",
+                        title = "DeV’s Quest Tracker ShutUp!",
+                        description = "Remove all DeV’s Quest Tracker chat messages coming from other players and disable sending your own.",
                         width = 0.6,
                         get = function () return Questie.db.profile.questieShutUp end,
                         set = function (info, value)
@@ -88,7 +88,7 @@ function QuestieOptionsEngine.tabs.general:Initialize()
                         type = "checkbox",
                         order = 7.3,
                         title = "Announce quest updates to yourself",
-                        tooltip = "Questie will print your update messages to chat. Other players will NOT be able to see this.",
+                        tooltip = "DeV’s Quest Tracker will print your update messages to chat. Other players will NOT be able to see this.",
                         enabled = function() return not Questie.db.profile.questieShutUp end,
                         width = "full",
                         get = function () return Questie.db.profile.questAnnounceLocally end,
@@ -228,7 +228,7 @@ function QuestieOptionsEngine.tabs.general:Initialize()
                         type = "checkbox",
                         order = 5.2,
                         title = "Show custom quest frame icons",
-                        tooltip = "Use custom Questie icons for NPC dialogs, reflecting the status and type of each quest.",
+                        tooltip = "Use custom DeV’s Quest Tracker icons for NPC dialogs, reflecting the status and type of each quest.",
                         width = "half",
                         get = function() return Questie.db.profile.enableQuestFrameIcons; end,
                         set = function(info, value)
@@ -238,8 +238,8 @@ function QuestieOptionsEngine.tabs.general:Initialize()
                     mapShowHideEnabled = {
                         type = "checkbox",
                         order = 5.25,
-                        title = "Show Questie Map Button",
-                        tooltip = "Enable or disable the Show/Hide Questie Button on Map (May fix some Map Addon interactions).",
+                        title = "Show DeV’s Quest Tracker Map Button",
+                        tooltip = "Enable or disable the Show/Hide DeV’s Quest Tracker Button on Map (May fix some Map Addon interactions).",
                         width = "half",
                         get = function(info) return Questie.db.profile.mapShowHideEnabled; end,
                         set = function(info, value)
@@ -251,7 +251,7 @@ function QuestieOptionsEngine.tabs.general:Initialize()
                         type = "checkbox",
                         order = 5.3,
                         title = "Show Minimap Button",
-                        tooltip = "Enable or disable the Questie minimap button. You can still access the options menu with /questie.",
+                        tooltip = "Enable or disable the DeV’s Quest Tracker minimap button. You can still access the options menu with /DeV’s Quest Tracker.",
                         width = "half",
                         get = function() return not Questie.db.profile.minimap.hide; end,
                         set = function(info, value)
@@ -261,8 +261,8 @@ function QuestieOptionsEngine.tabs.general:Initialize()
                     compartmentButtonEnabled = {
                         type = "checkbox",
                         order = 5.35,
-                        title = "Show Questie in addon compartment",
-                        tooltip = "Enable or disable the Questie button in the addon compartment. You can still access the options menu with /questie.",
+                        title = "Show DeV’s Quest Tracker in addon compartment",
+                        tooltip = "Enable or disable the DeV’s Quest Tracker button in the addon compartment. You can still access the options menu with /DeV’s Quest Tracker.",
                         width = "half",
                         visible = _G.AddonCompartmentFrame ~= nil,
                         get = function() return Questie.db.profile.minimap.showInCompartment; end,
@@ -324,7 +324,7 @@ function QuestieOptionsEngine.tabs.general:Initialize()
                 items = {
                     level_text = {
                         order = 1,
-                        description = "By default, Questie only shows quests that are relevant for your level. You can change this behavior below.",
+                        description = "By default, DeV’s Quest Tracker only shows quests that are relevant for your level. You can change this behavior below.",
                         type = "text",
                         width = "full",
                         descriptionAlign = "LEFT",
@@ -572,7 +572,7 @@ function QuestieOptionsEngine.tabs.general:Initialize()
                         end,
                         sortOrder = {"Master", "Music", "SFX", "Ambience", "Dialog"},
                         title = "Sound Channel",
-                        tooltip = "The sound channel used for Questie's notification sounds.",
+                        tooltip = "The sound channel used for DeV’s Quest Tracker's notification sounds.",
                         get = function() return Questie.db.profile.soundChannel or "Master" end,
                         set = function(value)
                             Questie.db.profile.soundChannel = value

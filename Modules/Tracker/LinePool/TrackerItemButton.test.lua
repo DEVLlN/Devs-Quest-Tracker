@@ -40,7 +40,7 @@ describe("TrackerItemButton", function()
                 IsVisible = function() return true end,
             },
             detachedOffset = -5,
-            GetWidth = function() return 20 end,
+            GetSize = function() return 20, 20 end,
             IsShown = function() return false end,
             ClearAllPoints = function() end,
             SetScale = function() end,
@@ -56,10 +56,19 @@ describe("TrackerItemButton", function()
 
         TrackerItemButton.SyncDetachedPosition(button, scroll, false)
         TrackerItemButton.SyncDetachedPosition(button, scroll, true)
+        assert.same({"TOPRIGHT", root, "BOTTOMLEFT", 195, 101}, anchor)
+
+        button.detachedRegion = {
+            GetRight = function() return 180 end,
+            GetTop = function() return 10 end,
+        }
+        button.detachedOffset = 0
+        button.GetSize = function() return 160, 8 end
+        TrackerItemButton.SyncDetachedPosition(button, scroll, false)
         _G.UIParent = originalUIParent
 
-        assert.same({"TOPRIGHT", root, "BOTTOMLEFT", 195, 101}, anchor)
-        assert.spy(button.Show).was.called(1)
+        assert.same({"TOPRIGHT", root, "BOTTOMLEFT", 180, 10}, anchor)
+        assert.spy(button.Show).was.called(2)
         assert.spy(button.Hide).was.called(1)
     end)
 

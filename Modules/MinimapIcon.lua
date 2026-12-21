@@ -31,7 +31,7 @@ local statusBadge
 local function _GetMenuAnchor(candidate)
     local registeredButton = minimapButton
     if not registeredButton and type(_LibDBIcon.GetMinimapButton) == "function" then
-        registeredButton = _LibDBIcon:GetMinimapButton("Questie")
+        registeredButton = _LibDBIcon:GetMinimapButton("DeV’s Quest Tracker")
     end
 
     if registeredButton then
@@ -120,9 +120,9 @@ end
 
 ---@return boolean statusUIReady Whether a status badge was installed and its initial state rendered.
 function MinimapIcon:Init()
-    _LibDBIcon:Register("Questie", _MinimapIcon:CreateDataBrokerObject(), Questie.db.profile.minimap)
+    _LibDBIcon:Register("DeV’s Quest Tracker", _MinimapIcon:CreateDataBrokerObject(), Questie.db.profile.minimap)
 
-    minimapButton = _LibDBIcon:GetMinimapButton("Questie")
+    minimapButton = _LibDBIcon:GetMinimapButton("DeV’s Quest Tracker")
 
     _MinimapIcon.RepositionIcon()
     if not minimapButton then
@@ -139,7 +139,7 @@ function MinimapIcon:Init()
 end
 
 function _MinimapIcon:CreateDataBrokerObject()
-    local LDBDataObject = LibStub("LibDataBroker-1.1"):NewDataObject("Questie", {
+    local LDBDataObject = LibStub("LibDataBroker-1.1"):NewDataObject("DeV’s Quest Tracker", {
         type = "data source",
         text = Questie.db.profile.ldbDisplayText,
         icon = "Interface\\Icons\\INV_Misc_Map_01",
@@ -157,12 +157,12 @@ function _MinimapIcon:CreateDataBrokerObject()
             tooltip:AddDoubleLine(Questie:Colorize(l10n('Left Click'), 'lightBlue'), Questie:Colorize(l10n('Toggle My Journey'), 'white'))
             tooltip:AddDoubleLine(Questie:Colorize(l10n('Right Click'), 'lightBlue'), Questie:Colorize(l10n('Toggle Menu'), 'white'))
             tooltip:AddLine(" ")
-            tooltip:AddDoubleLine(Questie:Colorize(l10n('Shift + Left Click'), 'lightBlue'), Questie:Colorize(l10n('Questie Options'), 'white'))
+            tooltip:AddDoubleLine(Questie:Colorize(l10n('Shift + Left Click'), 'lightBlue'), Questie:Colorize(l10n('DeV’s Quest Tracker Options'), 'white'))
             tooltip:AddLine(" ")
-            tooltip:AddDoubleLine(Questie:Colorize(l10n('Ctrl + Left Click'), 'lightBlue'), Questie:Colorize(l10n('Reload Questie'), 'white'))
+            tooltip:AddDoubleLine(Questie:Colorize(l10n('Ctrl + Left Click'), 'lightBlue'), Questie:Colorize(l10n('Reload DeV’s Quest Tracker'), 'white'))
             tooltip:AddDoubleLine(Questie:Colorize(l10n('Ctrl + Right Click'), 'lightBlue'), Questie:Colorize(l10n('Hide Minimap Button'), 'white'))
             tooltip:AddLine(" ")
-            local toggleLabel = Questie.db.profile.enabled and l10n('Hide Questie') or l10n('Show Questie')
+            local toggleLabel = Questie.db.profile.enabled and l10n('Hide DeV’s Quest Tracker') or l10n('Show DeV’s Quest Tracker')
             tooltip:AddDoubleLine(Questie:Colorize(l10n('Ctrl + Shift + Left Click'), 'lightBlue'), Questie:Colorize(toggleLabel, 'white'))
         end,
     })
@@ -225,7 +225,7 @@ function _MinimapIcon.OnClick(clickedFrame, button)
     elseif button == "RightButton" then
         if IsControlKeyDown() then
             Questie.db.profile.minimap.hide = true
-            _LibDBIcon:Hide("Questie")
+            _LibDBIcon:Hide("DeV’s Quest Tracker")
             return
         end
 
@@ -249,18 +249,18 @@ function MinimapIcon.Toggle(shouldShow)
     Questie.db.profile.minimap.hide = not shouldShow;
 
     if shouldShow then
-        _LibDBIcon:Show("Questie")
+        _LibDBIcon:Show("DeV’s Quest Tracker")
     else
-        _LibDBIcon:Hide("Questie")
+        _LibDBIcon:Hide("DeV’s Quest Tracker")
     end
 end
 
 ---@param shouldShow boolean
 function MinimapIcon.ToggleCompartment(shouldShow)
     if shouldShow then
-        _LibDBIcon:AddButtonToCompartment("Questie")
+        _LibDBIcon:AddButtonToCompartment("DeV’s Quest Tracker")
     else
-        _LibDBIcon:RemoveButtonFromCompartment("Questie")
+        _LibDBIcon:RemoveButtonFromCompartment("DeV’s Quest Tracker")
     end
 
     -- LibDBIcon clears this value when removing the button, so it has to be set afterwards
@@ -270,12 +270,12 @@ end
 --- Points LibDBIcon at the active profile's minimap table and applies its settings
 function MinimapIcon.RefreshProfile()
     local minimapDb = Questie.db.profile.minimap
-    _LibDBIcon:Refresh("Questie", minimapDb)
+    _LibDBIcon:Refresh("DeV’s Quest Tracker", minimapDb)
     MinimapIcon.ToggleCompartment(minimapDb.showInCompartment == true)
 end
 
 function _MinimapIcon.RepositionIcon()
-    local button = _LibDBIcon:GetMinimapButton("Questie")
+    local button = _LibDBIcon:GetMinimapButton("DeV’s Quest Tracker")
     if button then
         -- Slightly adjust the size and position of the icon to not overlap with the minimap button border
         button.icon:ClearAllPoints()

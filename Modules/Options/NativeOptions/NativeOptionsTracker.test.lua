@@ -26,7 +26,7 @@ describe("native tracker options", function()
         _G.QuestLogFrame = nil
         _G.QuestMapFrame = {IsShown = function() return true end}
         _G.LibStub = function() return {HashTable = function() return {} end} end
-        Questie.db = {profile = {}, char = {}}
+        Questie.db = {profile = {trackerCategoryPresets = {}}, char = {}}
         QuestieOptionsEngine = QuestieLoader:ImportModule("QuestieOptionsEngine")
         QuestieOptionsEngine.tabs = {}
         tracker = QuestieLoader:ImportModule("QuestieTracker")
@@ -43,6 +43,7 @@ describe("native tracker options", function()
         isVoiceOverLoadedStub = stub(trackerUtils, "IsVoiceOverLoaded", function() return false end)
         isSpokenLoadedStub = stub(trackerUtils, "IsSpokenLoaded", function() return false end)
         dofile("Modules/Tracker/TrackerShortcuts.lua")
+        dofile("Modules/Tracker/TrackerCategoryOrder.lua")
     end)
 
     after_each(function()
@@ -56,13 +57,31 @@ describe("native tracker options", function()
         _G.QuestMapFrame = originals.QuestMapFrame
     end)
 
+    it("edits, saves, resets, and reapplies the category order", function()
+        QuestieOptionsEngine.QueueRefresh = function() end
+        QuestieLoader:ImportModule("QuestieCombatQueue").Queue = function(_, callback) callback() end
+        local items = LoadTab().group_category_order.items
+        local pinned = "Questie:PinnedQuests"
+        local completed = "Questie:CompletedQuests"
+        assert.are.equal("reorderList", items.category.type)
+        assert.are.same({completed, pinned, "dungeon", "zone"}, items.category.get())
+        items.category.set({"zone", pinned, completed, "dungeon"})
+        assert.are.equal("zone", items.category.get()[1])
+        items.savePreset.set("Zones first")
+        items.resetOrder.func()
+        assert.are.equal(completed, items.category.get()[1])
+        assert.are.same({["Zones first"] = "Zones first"}, items.preset.options())
+        items.loadPreset.func()
+        assert.are.equal("zone", items.category.get()[1])
+    end)
+
     it("shows TomTom integration options only while TomTom is available", function()
         trackerUtils.IsTomTomAvailable = function() return false end
-        assert.is_false(LoadTab().group_quests.items.group_shortcuts.items.setTomTom.visible)
+        assert.is_false(LoadTab().group_shortcuts.items.setTomTom.visible)
 
         trackerUtils.IsTomTomAvailable = function() return true end
 
-        assert.is_true(LoadTab().group_quests.items.group_shortcuts.items.setTomTom.visible)
+        assert.is_true(LoadTab().group_shortcuts.items.setTomTom.visible)
     end)
 
     it("should expose both dungeon marker controls on Forever and refresh the tracker when changed", function()
@@ -115,7 +134,7 @@ describe("native tracker options", function()
     it("should switch the combat category beta on and off on Forever", function()
         Questie.IsForever = true
         Questie.db.profile.trackerCombatCategoryToggles = false
-        local toggle = LoadTab().group_quests.items.group_objectives.items.combatCategoryToggles
+        local toggle = LoadTab().group_objectives.items.combatCategoryToggles
 
         assert.is_true(toggle.visible)
         assert.is_false(toggle.get())
@@ -126,7 +145,7 @@ describe("native tracker options", function()
         assert.spy(tracker.Update).was.called(2)
 
         Questie.IsForever = false
-        toggle = LoadTab().group_quests.items.group_objectives.items.combatCategoryToggles
+        toggle = LoadTab().group_objectives.items.combatCategoryToggles
         assert.is_false(toggle.visible)
     end)
 
@@ -172,7 +191,7 @@ describe("native tracker options", function()
     end)
 
     it("should change the share quest shortcut", function()
-        local shareQuest = LoadTab().group_quests.items.group_shortcuts.items.shareQuest
+        local shareQuest = LoadTab().group_shortcuts.items.shareQuest
 
         shareQuest.set("altleft")
 
@@ -180,13 +199,92 @@ describe("native tracker options", function()
         assert.are_same("altleft", Questie.db.profile.trackerbindShareQuest)
     end)
 
-    it("refreshes the tracker when grouping completed quests changes", function()
-        local option = LoadTab().group_quests.items.groupCompletedQuests
+    it("round trips every saved sort mode and limits zone choices", function()
+        local profile = Questie.db.profile
+        profile.trackerEnabled = true
+        profile.trackerSortObjectives = "byZone"
+        local grouping = stub(trackerUtils, "UsesQuestZoneGrouping", function()
+            return profile.trackerSortObjectives:match("^byZone") ~= nil
+        end)
+        local items = LoadTab().group_quest_list.items
+        assert.is_false(items.direction.enabled())
+        assert.is_true(items.autoOpenCurrentZone.enabled())
+        assert.is_nil(items.sortBy.options().progress)
+        assert.is_nil(items.sortBy.options().accepted)
+        items.direction.set("reverse")
+        assert.equals("byZone", profile.trackerSortObjectives)
+        for _, mode in ipairs({
+            { "zone", "distance", "byZonePlayerProximity", "Nearest first", "Farthest first" },
+            { "list", "distance", "byProximity", "Nearest first", "Farthest first" },
+            { "list", "level", "byLevel", "Lowest first", "Highest first" },
+            { "list", "progress", "byComplete", "Most first", "Least first" },
+            { "list", "accepted", "byLatest", "Newest first", "Oldest first" },
+        }) do
+            items.grouping.set(mode[1])
+            items.sortBy.set(mode[2])
+            assert.equals(mode[3], profile.trackerSortObjectives)
+            assert.equals(mode[4], items.direction.options().forward)
+            assert.equals(mode[5], items.direction.options().reverse)
+            assert.is_true(items.direction.enabled())
+            items.direction.set("reverse")
+            assert.equals(mode[3] .. "Reversed", profile.trackerSortObjectives)
+            assert.equals(mode[1], items.grouping.get())
+            assert.equals(mode[2], items.sortBy.get())
+            assert.equals("reverse", items.direction.get())
+        end
+        assert.is_false(items.autoOpenCurrentZone.enabled())
+        items.grouping.set("zone")
+        assert.equals("byZonePlayerProximity", profile.trackerSortObjectives)
+        items.sortBy.set("level")
+        assert.equals("byZone", profile.trackerSortObjectives)
+        grouping:revert()
+    end)
 
+    it("switches each visibility policy without leaving the previous behavior active", function()
+        local items = LoadTab().group_visibility.items
+        local profile = Questie.db.profile
+        for key, context in pairs({ combat = "Combat", instances = "Instances" }) do
+            local calls = {}
+            local hide = stub(tracker, "OnHideIn" .. context .. "Changed", function(value)
+                table.insert(calls, "hide:" .. tostring(value))
+            end)
+            local minimize = stub(tracker, "OnMinimizeIn" .. context .. "Changed", function(value)
+                table.insert(calls, "minimize:" .. tostring(value))
+            end)
+            for _, value in ipairs({ "hide", "minimize", "show" }) do
+                items[key].set(value)
+                assert.equals(value, items[key].get())
+                assert.equals(value == "hide", profile["hideTrackerIn" .. context])
+                assert.equals(value == "minimize", profile["minimizeTrackerIn" .. context])
+            end
+            assert.same({ "minimize:false", "hide:true", "hide:false", "minimize:true", "minimize:false", "hide:false" }, calls)
+            hide:revert()
+            minimize:revert()
+        end
+    end)
+
+    it("keeps the saved negative hover flag behind a positive checkbox", function()
+        Questie.db.profile.trackerDisableHoverFade = true
+        local option = LoadTab().group_mouse.items.dimOnHover
+        assert.is_false(option.get())
         option.set(nil, true)
+        assert.is_false(Questie.db.profile.trackerDisableHoverFade)
+        option.set(nil, false)
+        assert.is_true(Questie.db.profile.trackerDisableHoverFade)
+    end)
 
-        assert.is_true(option.get())
-        assert.spy(tracker.Update).was.called_with(tracker)
+    it("preserves the completed grouping preference while hidden", function()
+        local option = LoadTab().group_completed.items.display
+        option.set("separate")
+        assert.equals("separate", option.get())
+        option.set("hidden")
+        assert.equals("hidden", option.get())
+        assert.is_true(Questie.db.profile.trackerGroupCompletedQuests)
+        option.set("original")
+        assert.equals("original", option.get())
+        assert.is_true(Questie.db.profile.trackerShowCompleteQuests)
+        assert.is_false(Questie.db.profile.trackerGroupCompletedQuests)
+        assert.spy(tracker.Update).was.called(3)
     end)
 
     it("disables the other action when a shortcut dropdown takes its click", function()
@@ -197,7 +295,7 @@ describe("native tracker options", function()
             setTomTom = "trackerbindSetTomTom",
             pinQuest = "trackerbindPinQuest",
         }
-        local items = LoadTab().group_quests.items.group_shortcuts.items
+        local items = LoadTab().group_shortcuts.items
 
         for dropdown, setting in pairs(shortcutDropdowns) do
             for _, otherSetting in pairs(shortcutDropdowns) do
@@ -226,7 +324,7 @@ describe("native tracker options", function()
     it("lays out the tracker when always showing it expands a minimized tracker", function()
         Questie.db.char.isTrackerExpanded = false
 
-        LoadTab().group_tracker_window.items.group_header.items.alwaysShowTracker.set(nil, true)
+        LoadTab().group_header.items.alwaysShowTracker.set(nil, true)
 
         assert.is_true(Questie.db.char.isTrackerExpanded)
         assert.spy(tracker.Update).was.called_with(tracker)
@@ -275,4 +373,21 @@ describe("native tracker options", function()
             end)
         end
     end)
+    it("remembers custom spacing and font sizes for each mode", function()
+        Questie.IsForever = true
+        local p = Questie.db.profile
+        p.trackerQuestPadding, p.trackerFontSizeQuest = 8, 15
+        QuestieOptionsEngine.QueueRefresh = function() end
+        local layout = LoadTab().group_tracker_window.items
+        layout.compact.set(nil, true)
+        assert.equal(2, p.trackerQuestPadding)
+        p.trackerQuestPadding, p.trackerFontSizeQuest = 3, 12
+        layout.compact.set(nil, false)
+        assert.equal(8, p.trackerQuestPadding)
+        assert.equal(15, p.trackerFontSizeQuest)
+        layout.compact.set(nil, true)
+        assert.equal(3, p.trackerQuestPadding)
+        assert.equal(12, p.trackerFontSizeQuest)
+    end)
+
 end)

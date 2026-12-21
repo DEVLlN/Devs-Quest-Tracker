@@ -7,8 +7,12 @@ local TrackerData = QuestieLoader:ImportModule("TrackerData")
 local QuestieTooltips = QuestieLoader:ImportModule("QuestieTooltips")
 ---@type TrackerLinePool
 local TrackerLinePool = QuestieLoader:ImportModule("TrackerLinePool")
+---@type TrackerCategoryDrag
+local TrackerCategoryDrag = QuestieLoader:ImportModule("TrackerCategoryDrag")
 ---@type TrackerUtils
 local TrackerUtils = QuestieLoader:ImportModule("TrackerUtils")
+---@type TrackerRecipes
+local TrackerRecipes = QuestieLoader:ImportModule("TrackerRecipes")
 ---@type l10n
 local l10n = QuestieLoader:ImportModule("l10n")
 
@@ -19,6 +23,7 @@ local tooltip
 ---@type TrackerLineFrame?
 local hoveredLine
 local refreshTicker
+local clickHint
 
 ---@param line TrackerLineFrame
 ---@return QuestId?
@@ -39,6 +44,7 @@ function TrackerQuestTooltip.Hide(line)
         return
     end
     hoveredLine = nil
+    clickHint = nil
     if refreshTicker then
         refreshTicker:Cancel()
         refreshTicker = nil
@@ -100,13 +106,14 @@ end
 local function _Refresh()
     local line = hoveredLine
     local questId = line and _GetQuestId(line)
-    if (not questId) or (not line:IsMouseOver()) then
+    if not line or not line:IsVisible() or not line:IsMouseOver() then
         TrackerQuestTooltip.Hide()
         return
     end
     -- Checking the quest on Classic selects it in the quest log, so do it once per refresh
-    local canShare = _CanShare(questId)
-    if (not _CanShow(canShare)) then
+    local canShare = questId and _CanShare(questId)
+    local party = questId and _CanShow(canShare)
+    if not (party or clickHint) then
         TrackerQuestTooltip.Hide()
         return
     end
@@ -114,15 +121,23 @@ local function _Refresh()
     local titleLine = _GetTitleLine(line)
     tooltip:SetOwner(titleLine, "ANCHOR_NONE")
     tooltip:SetPoint("BOTTOMLEFT", titleLine, "TOPLEFT")
-    if _HasPartyProgress() then
-        -- Keep native rendering in its secure accessor path, including the title and solo player's progress.
-        -- Missing native data hides the tooltip; keep refreshing while hovered so it can recover.
+    if party and _HasPartyProgress() then
+        -- Keep native rendering in its secure accessor path.
         if not tooltip:SetQuestPartyProgress(questId, false, false) then
-            tooltip:Hide()
-            return
+            if not clickHint then
+                tooltip:Hide()
+                return
+            end
+            tooltip:SetText(line.Objective.Description or titleLine.Quest.Name)
         end
-    else
+    elseif party then
         tooltip:SetText(TrackerData.GetColoredQuestName(TrackerData.GetQuest(questId), Questie.db.profile.enableTooltipsQuestLevel, true))
+    else
+        tooltip:SetText(line.RecipeReagent and line.RecipeReagent.Name or line.Objective.Description or titleLine.Quest.Name)
+    end
+    if clickHint then
+        tooltip:AddLine(Questie:Colorize(l10n("Left Click") .. l10n(": ") .. clickHint, "gray"))
+        tooltip:Show()
     end
 
     if canShare then
@@ -134,15 +149,19 @@ end
 
 ---@param line TrackerLineFrame
 function TrackerQuestTooltip.Show(line)
+    if TrackerCategoryDrag.IsActive and TrackerCategoryDrag.IsActive() then return end
     TrackerQuestTooltip.Hide()
     local questId = _GetQuestId(line)
-    if (not questId) then
-        return
+    if not line:IsVisible() or not Questie.db.profile.enableTooltips or not Questie.db.profile.trackerEnabled then return end
+    local canShare = questId and _CanShare(questId)
+    if Questie.IsForever and not line.onNextSources then
+        if line.RecipeReagent then
+            clickHint = TrackerRecipes.GetReagentClickHint(line.RecipeReagent)
+        elseif questId and line.Objective then
+            clickHint = TrackerRecipes.GetQuestItemClickHint(line.Objective)
+        end
     end
-    local canShare = _CanShare(questId)
-    if (not _CanShow(canShare)) then
-        return
-    end
+    if not (clickHint or (questId and _CanShow(canShare))) then return end
 
     if not tooltip then
         tooltip = CreateFrame("GameTooltip", "QuestieTrackerQuestTooltip", UIParent, "GameTooltipTemplate")
@@ -150,13 +169,12 @@ function TrackerQuestTooltip.Show(line)
         QuestieTooltips.RegisterNativeQuestTooltip(tooltip)
     end
     -- Only the created tooltip tells if its template has the party progress accessor
-    if (not _CanShow(canShare)) then
-        return
-    end
+    local party = questId and _CanShow(canShare)
+    if not (party or clickHint) then return end
 
     hoveredLine = line
     _Refresh()
-    if hoveredLine then
+    if party and hoveredLine then
         refreshTicker = C_Timer.NewTicker(REFRESH_INTERVAL, _Refresh)
     end
 end

@@ -50,7 +50,7 @@ local function UpdateTooltip(self)
     tooltip:SetPoint("TOPRIGHT", self, "BOTTOMRIGHT", 0, 0);
     tooltip:AddDoubleLine(Questie:Colorize("DeV's Quest Tracker", 'gold'), Questie:Colorize(QuestieLib:GetAddonVersionString(), 'gray'))
     tooltip:AddLine(" ")
-    local toggleLabel = Questie.db.profile.enabled and l10n('Hide Questie') or l10n('Show Questie')
+    local toggleLabel = Questie.db.profile.enabled and l10n('Hide DeV’s Quest Tracker') or l10n('Show DeV’s Quest Tracker')
     tooltip:AddDoubleLine(Questie:Colorize(l10n('Left Click'), 'lightBlue'), Questie:Colorize(toggleLabel, 'white'))
     tooltip:AddDoubleLine(Questie:Colorize(l10n('Right Click'), 'lightBlue'), Questie:Colorize(l10n('Toggle Menu'), 'white'))
     tooltip:Show()

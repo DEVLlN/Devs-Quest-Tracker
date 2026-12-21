@@ -69,6 +69,25 @@ describe("TrackerData", function()
         C_QuestLog.GetInfo = originalGetInfo
     end)
 
+    it("uses the displayed enemy for completed native kill objectives even when the map metadata disagrees", function()
+        local previousForever, previousLocale = Questie.IsForever, GetLocale
+        Questie.IsForever = true
+        GetLocale = function() return "enUS" end
+        ActiveQuests.Add(91741, {
+            Objectives = {{Id = 10, Type = "monster", spawnList = {{Name = "Hatefury Trickster", Hostile = true}}}},
+            ObjectiveData = {{Id = 10, Type = "monster"}},
+        })
+        cached[91741] = {objectives = {
+            {text = "7/7 Hatefury Rogue slain", type = "monster", numFulfilled = 7, numRequired = 7, finished = true},
+        }}
+
+        local quest = TrackerData.RefreshQuest(91741)
+        Questie.IsForever, GetLocale = previousForever, previousLocale
+
+        assert.are.same({"Hatefury Rogue"}, quest.Objectives[1].enemyNames)
+        assert.is_true(quest.Objectives[1].Completed)
+    end)
+
     describe("modern native headers", function()
         local originalGetCVarBool
 

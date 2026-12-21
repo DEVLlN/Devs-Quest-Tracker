@@ -6,7 +6,51 @@ describe("QuestieMapUtils", function()
 
     before_each(function()
         QuestieMap = QuestieLoader:ImportModule("QuestieMap")
+        dofile("Modules/Options/QuestieOptionsDefaults.lua")
         dofile("Modules/Map/QuestieMapUtils.lua")
+    end)
+
+    it("combines global and individual multipliers without affecting the other surface", function()
+        Questie.db.profile = {globalScale=1, globalMiniMapScale=1, globalMiniMapTownsfolkScale=1,
+            miniMarkerSizes={all=1.5, ["quest:6"]=2, ["service:762"]=0.5}}
+        local frame = {data={Icon=6, IconScale=1}, miniMapIcon=true}
+        assert.equal(48, QuestieMap.utils.GetIconSize(frame))
+        frame.data.Icon = 7
+        assert.equal(24, QuestieMap.utils.GetIconSize(frame))
+        frame.miniMapIcon = false
+        assert.equal(16, QuestieMap.utils.GetIconSize(frame))
+        frame.miniMapIcon, frame.isManualIcon, frame.manualType = true, true, 762
+        assert.equal(12, QuestieMap.utils.GetIconSize(frame))
+    end)
+
+    it("resizes quest badges from the world and quest sliders without scaling them with zoom", function()
+        Questie.db.profile = {globalScale = 1.2, availableScale = 0.6}
+        local frame = {
+            data = {GetIconScale = function() return Questie.db.profile.availableScale end},
+            fixedMapBadgeSize = 27,
+            SetSize = spy.new(function() end),
+            GlowUpdate = function() end,
+        }
+        QuestieMap.utils.RescaleIcon(frame, 2)
+        assert.spy(frame.SetSize).was.called_with(frame, 27, 27)
+        Questie.db.profile.availableScale = 1.2
+        QuestieMap.utils.RescaleIcon(frame, 2)
+        assert.spy(frame.SetSize).was.called_with(frame, 54, 54)
+    end)
+
+    it("shrinks existing minimap service pins to one pixel and applies later increases", function()
+        Questie.db.profile = {globalMiniMapTownsfolkScale = 0.01, globalMiniMapScale = 2}
+        local frame = {
+            data = {GetIconScale = function() return 1 end},
+            miniMapIcon = true, isManualIcon = true,
+            SetSize = spy.new(function() end),
+            GlowUpdate = function() end,
+        }
+        QuestieMap.utils.RescaleIcon(frame, 2)
+        assert.spy(frame.SetSize).was.called_with(frame, 1, 1)
+        Questie.db.profile.globalMiniMapTownsfolkScale = 0.5
+        QuestieMap.utils.RescaleIcon(frame, 2)
+        assert.spy(frame.SetSize).was.called_with(frame, 8, 8)
     end)
 
     describe("SetDrawOrder", function()

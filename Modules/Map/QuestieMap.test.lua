@@ -17,6 +17,19 @@ describe("QuestieMap", function()
         QuestieMap.questIdFrames = {}
     end)
 
+    it("applies the world slider when placing a queued quest badge", function()
+        Questie.db.profile = {globalScale = 1.2, availableScale = 1.2}
+        dofile("Modules/Options/QuestieOptionsDefaults.lua")
+        dofile("Modules/Map/QuestieMapUtils.lua")
+        QuestieMap.GetScaleValue = function() return 2 end
+        QuestieMap.utils.SetDrawOrder = function() end
+        QuestieLoader:ImportModule("HBDPins").AddWorldMapIconMap = function() end
+        local frame = {fixedMapBadgeSize = 27, data = {IconScale = 1.2}, SetSize = spy.new(function() end)}
+        QuestieMap:QueueDraw(QuestieMap.ICON_MAP_TYPE, Questie, frame)
+        QuestieMap.ProcessQueue()
+        assert.spy(frame.SetSize).was.called_with(match._, 54, 54)
+    end)
+
     describe("DrawWorldIcon", function()
         local originalCMap
         local warning
@@ -90,7 +103,7 @@ describe("QuestieMap", function()
     end)
 
     describe("DrawManualIcon", function()
-        local originalProfile, originalUtils, originalQueueDraw
+        local originalProfile, originalUtils, originalQueueDraw, originalIsForever
         local ZoneDB, getUiMapId
         local mapIcon, minimapIcon
         local isExplored
@@ -98,8 +111,8 @@ describe("QuestieMap", function()
         local function _CreateIcon()
             return {
                 texture = {SetTexture = function() end, SetVertexColor = function() end},
-                SetWidth = function() end,
-                SetHeight = function() end,
+                SetSize = function() end,
+                GlowUpdate = function() end,
                 GetName = function() return "QuestieManualTestIcon" end,
                 FakeHide = spy.new(function() end),
             }
@@ -109,14 +122,14 @@ describe("QuestieMap", function()
 
         before_each(function()
             originalProfile = Questie.db.profile
+            originalIsForever = Questie.IsForever
             originalUtils = QuestieMap.utils
             originalQueueDraw = QuestieMap.QueueDraw
             Questie.db.profile = {enabled = true, enableMapIcons = true, enableMiniMapIcons = true, hideUnexploredMapIcons = true}
             isExplored = true
-            QuestieMap.utils = {
-                IsExplored = spy.new(function() return isExplored end),
-                RescaleIcon = function() end,
-            }
+            QuestieMap.utils = {}
+            dofile("Modules/Map/QuestieMapUtils.lua")
+            QuestieMap.utils.IsExplored = spy.new(function() return isExplored end)
             QuestieMap.QueueDraw = function() end
             QuestieMap.manualFrames = {}
             ZoneDB = QuestieLoader:ImportModule("ZoneDB")
@@ -129,9 +142,26 @@ describe("QuestieMap", function()
 
         after_each(function()
             Questie.db.profile = originalProfile
+            Questie.IsForever = originalIsForever
             QuestieMap.utils = originalUtils
             QuestieMap.QueueDraw = originalQueueDraw
             getUiMapId:revert()
+        end)
+
+        it("binds both trainer pins to the spawn map and skips objects with the same ID", function()
+            local bind = spy.new(function() end)
+            QuestieMap.BindServiceFloor = bind
+            local npc = {id = 2798, spawnType = "monster", GetIconScale = data.GetIconScale}
+            QuestieMap:DrawManualIcon(npc, 12, 50, 60, 129)
+            -- The fade methods are assigned after binding. Compare the original frame references.
+            assert.equal(mapIcon, bind.calls[1].refs[1])
+            assert.equal(minimapIcon, bind.calls[2].refs[1])
+            assert.spy(bind).was.called_with(match._, 1429, 2798)
+            local frames = {_CreateIcon(), _CreateIcon()}
+            QuestieFramePool.GetFrame = function() return table.remove(frames, 1) end
+            QuestieMap:DrawManualIcon({id = 2798, spawnType = "object", GetIconScale = data.GetIconScale}, 12, 50, 60)
+            QuestieMap.BindServiceFloor = nil
+            assert.spy(bind).was.called(2)
         end)
 
         it("should hide the map and minimap icon when the area is unexplored", function()
@@ -149,6 +179,21 @@ describe("QuestieMap", function()
 
             assert.spy(mapIcon.FakeHide).was.not_called()
             assert.spy(minimapIcon.FakeHide).was.not_called()
+        end)
+
+        it("applies the manual category filter independently when new pins are drawn", function()
+            Questie.IsForever = true
+            Questie.db.profile.enableMapIcons = false
+            Questie.db.profile.enableMiniMapIcons = false
+            local visible = stub(QuestieMap, "IsManualIconVisible", function(key, minimap)
+                return key ~= "Banker" or not minimap
+            end)
+
+            QuestieMap:DrawManualIcon(data, 12, 50, 60, "Banker")
+
+            assert.spy(mapIcon.FakeHide).was.not_called()
+            assert.spy(minimapIcon.FakeHide).was.called(1)
+            visible:revert()
         end)
 
         it("should show the icons in an unexplored area when the option is off", function()

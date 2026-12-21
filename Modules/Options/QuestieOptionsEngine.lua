@@ -1,4 +1,4 @@
----Questie's settings: the tabs, both places they are shown, and building them when they are first opened.
+---Build the addon's categories inside Blizzard's Settings panel.
 ---@class QuestieOptionsEngine
 local QuestieOptionsEngine = QuestieLoader:CreateModule("QuestieOptionsEngine");
 
@@ -8,8 +8,6 @@ local QuestieOptionsControls = QuestieLoader:ImportModule("QuestieOptionsControl
 local QuestieOptionsLayout = QuestieLoader:ImportModule("QuestieOptionsLayout")
 ---@type QuestieOptionsUtils
 local QuestieOptionsUtils = QuestieLoader:ImportModule("QuestieOptionsUtils")
----@type QuestieOptionsWindow
-local QuestieOptionsWindow = QuestieLoader:ImportModule("QuestieOptionsWindow")
 ---@type QuestieJourney
 local QuestieJourney = QuestieLoader:ImportModule("QuestieJourney")
 ---@type ThreadLib
@@ -24,8 +22,7 @@ local coYield = coroutine.yield
 -- Control - An element the user interacts with to adjust settings, like a checkbox or a slider.
 -- Element - Any object placed on a canvas. All controls are elements, but there are also
 --           non-control elements like containers, dividers, and text.
--- Canvas  - The area showing one tab. Every tab has one canvas in Blizzard's settings panel,
---           and one in Questie's own window.
+-- Canvas  - A page hosted by Blizzard's AddOns settings or an addon window.
 --
 -- There are four parts:
 -- - The tab files in NativeOptions/ hold the data: which settings exist and how they read and write.
@@ -41,8 +38,7 @@ local coYield = coroutine.yield
 -- A tab file registers on QuestieOptionsEngine.tabs, and its Initialize function returns:
 --   title     Tab name. Also the name of its category in Blizzard's settings panel.
 --   subtitle  Shown next to the title at the top of the tab.
---   order     Tabs are sorted by this. The first tab becomes the main Questie category in Blizzard's settings panel.
---   icon      Texture of the tab's button in Questie's own window.
+--   order     Tabs are sorted by this before registration in Blizzard's settings panel.
 --   visible   False skips the whole tab, for example when an addon it integrates with is missing.
 --   items     The elements of the tab, by key. Their fields are listed in QuestieOptionsLayout.
 --
@@ -65,15 +61,7 @@ local coYield = coroutine.yield
 
 ---Tab files register here while they load.
 QuestieOptionsEngine.tabs = {}
-
----Questie's own settings window. Stays nil until it is first opened.
----@type Frame?
-QuestieOptionsEngine.popup = nil
-
-local RenderMode = {
-    BLIZZARD = 1,
-    POPUP = 2,
-}
+QuestieOptionsEngine.title = "DeV's Quest Tracker"
 
 local CANVAS_WIDTH = 625
 
@@ -85,23 +73,16 @@ local BUILD_BUDGET_SECONDS = 0.004
 ---@field key string
 ---@field data table What the tab file's Initialize returned
 
----Visible tabs in display order. Nil until Initialize has registered them all.
----@type QuestieOptionsTab[]?
-local visibleTabs
+local categories = {}
+local categoryCanvases = {}
+local tabsByKey = {}
+local mainCategory
+local _NativePages
 
----@type Frame[] Every canvas, built or not, in both modes
+---@type Frame[] Every canvas, built or not
 local canvases = {}
 
----@type table<string, Frame> Canvases of Questie's own window by tab key
-local popupCanvases = {}
----@type table<string, Frame> Buttons of Questie's own window by tab key
-local sideTabs = {}
-
----Text currently entered in Questie's own options window.
----@type string
-QuestieOptionsEngine.searchText = ""
-
-local _BuildCanvas
+local _BuildCanvas, _CreateCanvasHeader
 
 -------------------------
 -- Canvases
@@ -117,6 +98,7 @@ end
 ---@param canvas Frame
 local function _RefreshCanvas(canvas)
     _RefreshControls(canvas.controls)
+    if canvas.sectionControl then QuestieOptionsControls.Refresh(canvas.sectionControl) end
     if canvas.pendingControls and canvas.pendingControls ~= canvas.controls then
         _RefreshControls(canvas.pendingControls)
     end
@@ -156,6 +138,16 @@ end
 ---settings that changed while it was hidden, because RefreshStates skips hidden canvases.
 ---@param canvas Frame
 local function _OnCanvasShown(canvas)
+    local tab = canvas.tab
+    local refreshItems = tab.data.refreshItems
+    if refreshItems and refreshItems() then
+        tab.revision = tab.revision + 1
+    end
+    if canvas.tabRevision ~= tab.revision then
+        canvas.tabRevision = tab.revision
+        _DiscardFailedBuild(canvas, canvas.content ~= nil)
+    end
+    if not canvas.header then canvas.header = _CreateCanvasHeader(canvas) end
     if not canvas.isBuildStarted then
         canvas.isBuildStarted = true
         canvas.buildGeneration = (canvas.buildGeneration or 0) + 1
@@ -184,68 +176,140 @@ local function _OnCanvasShown(canvas)
     end
 end
 
----Creates an empty hidden canvas. This is cheap, so it is fine for every tab to have them from the start.
----@param parent Frame
----@param tab QuestieOptionsTab
----@param mode number One of RenderMode
----@return Frame canvas
-local function _CreateCanvas(parent, tab, mode)
-    local modeName = mode == RenderMode.POPUP and "Popup" or "Blizz"
+local function _OptionLabel(value)
+    if type(value) == "table" then return l10n(unpack(value)) end
+    return l10n(value)
+end
 
-    local canvas = CreateFrame("Frame", "QuestieOptionsTab_" .. modeName .. "_" .. tab.key, parent)
-    canvas:SetAllPoints(parent)
+-- Build jump destinations from the headings shown in the page itself.
+local function _SectionLinks(items)
+    local choices, order = { _top = l10n("Top of page") }, {}
+    for key, item in pairs(items) do
+        if item.visible ~= false and (item.type == "divider" or item.type == "container")
+            and item.title and item.title ~= "" then
+            choices[key] = _OptionLabel(item.title)
+            order[#order + 1] = key
+        end
+    end
+    table.sort(order, function(a, b)
+        local left, right = items[a].order or 999, items[b].order or 999
+        if left == right then return a < b end
+        return left < right
+    end)
+    table.insert(order, 1, "_top")
+    return choices, order
+end
+
+local function _RebuildCanvas(canvas)
+    _DiscardFailedBuild(canvas, canvas.content ~= nil)
+    if canvas:IsVisible() then _OnCanvasShown(canvas) end
+end
+
+_CreateCanvasHeader = function(canvas)
+    local header = CreateFrame("Frame", nil, canvas)
+    header:SetPoint("TOPLEFT", canvas, "TOPLEFT", 0, -6)
+    header:SetPoint("TOPRIGHT", canvas, "TOPRIGHT", -24, -6)
+    local tab = canvas.tab
+    local fieldWidth = canvas.embedded and math.min(226, (canvas:GetWidth() - 64) / 2)
+    local title = header:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    title:SetPoint("TOPLEFT", 14, -6)
+    title:SetText(l10n(tab.data.pageTitle or tab.data.title))
+
+    local choices, order = _SectionLinks(tab.data.items)
+    if tab.key ~= "overview" and #order > 1 then
+        local section = QuestieOptionsControls.Create(header, {
+            title = l10n(canvas.embedded and "Section" or "Jump to section"),
+            type = "dropdown",
+            options = choices,
+            sortOrder = order,
+            get = function() return canvas.selectedSection or "_top" end,
+            set = function(key)
+                canvas.selectedSection = key
+                canvas.pendingSection = key
+                if canvas.searchText ~= "" then
+                    canvas.searchBox:SetText("")
+                elseif canvas.ScrollToSection and not canvas.buildTimer then
+                    canvas.ScrollToSection()
+                end
+            end,
+        }, fieldWidth or 295, 1)
+        section:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
+        canvas.sectionControl = section
+    end
+
+    if tab.key ~= "overview" or tab.data.searchPages then
+        local search = CreateFrame("EditBox", nil, header, "SearchBoxTemplate")
+        search:SetSize(fieldWidth or 200, 22)
+        search:SetPoint("TOPRIGHT", -14, canvas.sectionControl and -54 or -4)
+        search:SetAutoFocus(false)
+        search:SetScript("OnTextChanged", function(self)
+            if SearchBoxTemplate_OnTextChanged then SearchBoxTemplate_OnTextChanged(self) end
+            local query = strtrim(self:GetText() or "")
+            if query == canvas.searchText then return end
+            canvas.searchText = query
+            _RebuildCanvas(canvas)
+        end)
+        search:SetScript("OnEnterPressed", search.ClearFocus)
+        search:SetScript("OnEscapePressed", search.ClearFocus)
+        canvas.searchBox = search
+        canvas:HookScript("OnHide", function() search:ClearFocus() end)
+    end
+    header:SetHeight(canvas.sectionControl and 83 or 32)
+    return header
+end
+
+local function _CreateCanvas(tab, name, parent)
+    local canvas = CreateFrame("Frame", name, parent or UIParent)
     canvas:Hide()
     canvas.tab = tab
-    canvas.mode = mode
+    canvas.tabRevision = tab.revision
+    canvas.embedded = parent ~= nil
     canvas.controls = {}
+    canvas.searchText = ""
     canvas:HookScript("OnShow", _OnCanvasShown)
-
     table.insert(canvases, canvas)
     return canvas
 end
 
----@param canvas Frame
----@param content Frame Holds what the build creates
----@param leftInset number
----@return Frame headerWrapper Spans the top of the canvas, down to the bottom of the title
-local function _CreateCanvasHeader(canvas, content, leftInset)
-    local tabData = canvas.tab.data
+local function _GetTab(key, tabFile)
+    local tab = tabsByKey[key]
+    if not tab and tabFile then
+        tab = {key = key, data = tabFile:Initialize(), revision = 0}
+        tabsByKey[key] = tab
+    end
+    return tab
+end
 
-    local headerWrapper = CreateFrame("Frame", canvas:GetName() .. "_headerWrapper", content)
-    headerWrapper:SetAllPoints(canvas)
-    headerWrapper:SetPoint("TOPLEFT", canvas, "TOPLEFT", 0, -4)
-
-    local subtitle = content:CreateFontString(nil, "OVERLAY", "Game13Font")
-    subtitle:SetPoint("TOPLEFT", canvas, "TOPLEFT", 8 + leftInset, -10)
-    subtitle:SetTextColor(0.9, 0.9, 0.9, 1.0)
-    subtitle:SetText(l10n(tabData.subtitle or tabData.title))
-
-    headerWrapper:SetPoint("BOTTOM", subtitle, "BOTTOM", 0, 0)
-
-    return headerWrapper
+function QuestieOptionsEngine:CreateEmbeddedCanvas(tabKey, name, parent)
+    local tab = _GetTab(tabKey, self.tabs[tabKey])
+    if not tab or tab.data.visible == false then return end
+    local canvas = _CreateCanvas(tab, name, parent)
+    canvas:HookScript("OnHide", function(self)
+        if self.buildTimer then _DiscardFailedBuild(self, self.content ~= nil) end
+    end)
+    return canvas
 end
 
 ---@param parent Frame
 ---@param name string
 ---@param header Frame
----@param mode number One of RenderMode
 ---@return Frame scrollBox
 ---@return Frame scrollChild Expanding area inside the scroll box that controls are placed on
-local function _CreateScrollFrames(parent, name, header, mode)
+local function _CreateScrollFrames(parent, name, header, canvasWidth)
     local BAR_PADDING = 12
 
     local scrollBox = CreateFrame("Frame", name, parent, "WowScrollBox")
     local scrollBar = CreateFrame("EventFrame", name .. "ScrollBar", parent, "MinimalScrollBar")
     scrollBar:SetPoint("RIGHT", parent, "RIGHT", -BAR_PADDING, 0)
     scrollBar:SetPoint("BOTTOM", parent, "BOTTOM", 0, 5)
-    scrollBar:SetPoint("TOP", parent, "TOP", 0, -36)
+    scrollBar:SetPoint("TOP", header, "BOTTOM", 0, -10)
     scrollBox:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -10)
-    scrollBox:SetPoint("BOTTOM", parent, 0, mode == RenderMode.POPUP and -7 or -1)
+    scrollBox:SetPoint("BOTTOM", parent, 0, -1)
     scrollBox:SetPoint("RIGHT", scrollBar, "LEFT", -BAR_PADDING, 0)
 
     local scrollChild = CreateFrame("Frame", name .. "ScrollChild", scrollBox, "ResizeLayoutFrame")
     scrollChild.scrollable = true
-    scrollChild:SetFixedWidth(SettingsPanel.Container.SettingsCanvas:GetWidth() - scrollBar:GetWidth())
+    scrollChild:SetFixedWidth(canvasWidth - scrollBar:GetWidth())
     scrollChild:SetHeight(100)
     scrollChild.ScrollBox = scrollBox
     scrollChild.ScrollBar = scrollBar
@@ -298,12 +362,14 @@ end
 ---@param canvas Frame
 ---@param buildGeneration number
 _BuildCanvas = function(canvas, buildGeneration)
-    local isPopup = canvas.mode == RenderMode.POPUP
-    local searchText = isPopup and QuestieOptionsEngine.searchText or nil
-    local tabTitleMatches = isPopup and QuestieOptionsLayout.MatchesSearch({
-        title = canvas.tab.data.title,
-        description = canvas.tab.data.subtitle,
-    }, searchText)
+    local items = canvas.tab.data.items
+    local searchText = canvas.searchText
+    local pageSearch = canvas.tab.data.searchPages
+    if pageSearch and searchText ~= "" then items = pageSearch(searchText) end
+    local linkKeys, linkControls = {}, {}
+    if canvas.sectionControl and searchText == "" then
+        for key, rawItem in pairs(items) do linkKeys[rawItem] = key end
+    end
 
     local controls = {}
     if not canvas.content then
@@ -312,7 +378,9 @@ _BuildCanvas = function(canvas, buildGeneration)
         canvas.controls = controls
     end
     canvas.pendingControls = controls
-    local function AddControl(control)
+    local function AddControl(control, rawItem)
+        local key = linkKeys[rawItem]
+        if key then linkControls[key] = control end
         table.insert(controls, control)
         _YieldIfFrameBudgetSpent()
     end
@@ -326,26 +394,8 @@ _BuildCanvas = function(canvas, buildGeneration)
     content:Hide()
     canvas.pendingContent = content
 
-    local headerWrapper = _CreateCanvasHeader(canvas, content, isPopup and 44 or 0)
-    local searchAnchor
-
-    if isPopup then
-        local journeyButton = QuestieOptionsControls.Create(content, {
-            title = "My Journey",
-            type = "button",
-            align = "RIGHT",
-            func = function()
-                QuestieOptionsEngine:ToggleConfigWindow()
-                QuestieJourney:ToggleJourneyWindow()
-            end,
-            btnLabel = l10n("My Journey"),
-        }, 240, 1)
-        journeyButton:SetPoint("TOPRIGHT", canvas, "TOPRIGHT", -36, 7)
-        searchAnchor = journeyButton.widget
-        AddControl(journeyButton)
-    end
-
-    local scrollBox, scrollChild = _CreateScrollFrames(content, canvas:GetName() .. "_Scroll", headerWrapper, canvas.mode)
+    local canvasWidth = canvas.embedded and canvas:GetWidth() or SettingsPanel.Container.SettingsCanvas:GetWidth()
+    local scrollBox, scrollChild = _CreateScrollFrames(content, canvas:GetName() .. "_Scroll", canvas.header, canvasWidth)
 
     -- Controls are created out of sight. Otherwise the tab visibly assembles itself on a slow client,
     -- and an edit box can take the keyboard focus before it is told not to.
@@ -357,14 +407,15 @@ _BuildCanvas = function(canvas, buildGeneration)
     divider:SetAtlas("Options_HorizontalDivider", true)
     QuestieOptionsUtils.DisableSnapping(divider)
 
-    local contentWidth = CANVAS_WIDTH - QuestieOptionsControls.ROOT_INDENT * 2
+    local contentWidth = (canvas.embedded and math.min(CANVAS_WIDTH, canvasWidth - 48) or CANVAS_WIDTH)
+        - QuestieOptionsControls.ROOT_INDENT * 2
     local contentHeight, visibleCount = QuestieOptionsLayout.Build(
-        scrollChild, canvas.tab.data.items, contentWidth, 1, AddControl, searchText, tabTitleMatches
+        scrollChild, items, contentWidth, 1, AddControl, pageSearch and "" or searchText
     )
     scrollChild:SetHeight(contentHeight + 20)
 
     local noResults
-    if isPopup and searchText ~= "" and visibleCount == 0 then
+    if searchText ~= "" and visibleCount == 0 then
         noResults = scrollChild:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
         noResults:SetPoint("TOPLEFT", scrollChild, "TOPLEFT", 10, 0)
         noResults:SetText(l10n("No matching options"))
@@ -401,63 +452,89 @@ _BuildCanvas = function(canvas, buildGeneration)
         scrollChild:Layout()
         scrollBox:FullUpdate(true)
     end
-    canvas.UpdateScrollLayout()
-    content:Show()
-    if searchAnchor and canvas:IsShown() then
-        local window = canvas:GetParent():GetParent()
-        if not window.searchAnchor then
-            -- The Journey button belongs to the canvas and is replaced on every search. Copy
-            -- its geometry to a window-owned anchor so the search box never follows a transient
-            -- or hidden button during a rebuild.
-            local stableAnchor = CreateFrame("Frame", nil, window)
-            stableAnchor:SetSize(searchAnchor:GetSize())
-            stableAnchor:SetPoint("TOPRIGHT", canvas, "TOPRIGHT", -36, 7)
-            window.searchAnchor = stableAnchor
-            QuestieOptionsWindow.AnchorSearchTo(window, window.searchAnchor)
+    -- ScrollToOffset uses UI units in Blizzard's ScrollBox on Forever, Classic Era,
+    -- Anniversary, Titan, Mists, and Cataclysm.
+    canvas.ScrollToSection = function()
+        local key = canvas.pendingSection
+        canvas.pendingSection = nil
+        local control = linkControls[key]
+        if control then
+            local _, _, _, _, y = control:GetPoint(1)
+            -- A group's title sits above its frame. Leave enough room for it at the top.
+            local titleSpace = items[key].type == "container" and 28 or 4
+            scrollBox:ScrollToOffset(math.max(0, -y - titleSpace), true)
+        elseif key == "_top" then
+            scrollBox:ScrollToOffset(0, true)
         end
     end
+    canvas.UpdateScrollLayout()
+    content:Show()
+    if searchText == "" and canvas.pendingSection then canvas.ScrollToSection() end
+    canvas.buildTimer = nil
 end
 
--------------------------
--- Questie's own window
--------------------------
-
----@param selectedKey string
-local function _SelectPopupTab(selectedKey)
-    for _, tab in ipairs(visibleTabs) do
-        local isSelected = tab.key == selectedKey
-        popupCanvases[tab.key]:SetShown(isSelected)
-        QuestieOptionsWindow.SetSideTabSelected(sideTabs[tab.key], isSelected)
+local function _Overview(tabs)
+    local items, shortcuts, quests, display = {}, {}, {}, {}
+    local function Open(key)
+        QuestieOptionsEngine:ShowFrame(key)
     end
-end
-
----@return Frame window
-local function _CreatePopup()
-    local window = QuestieOptionsWindow.Create(function(searchText)
-        QuestieOptionsEngine:SetSearchText(searchText)
-    end)
-    -- Reset the search and selected tab for every close path, including Escape and the close button.
-    window:HookScript("OnHide", function()
-        QuestieOptionsEngine:SetSearchText("")
-        window.searchBox:SetText("")
-        _SelectPopupTab(visibleTabs[1].key)
-    end)
-
-    local previousSideTab
-    for _, tab in ipairs(visibleTabs) do
-        popupCanvases[tab.key] = _CreateCanvas(window.canvasContainer, tab, RenderMode.POPUP)
-        sideTabs[tab.key] = QuestieOptionsWindow.CreateSideTab(window, tab.key, tab.data, previousSideTab, _SelectPopupTab)
-        previousSideTab = sideTabs[tab.key]
+    local function SearchPages(query)
+        local results = {}
+        for index, tab in ipairs(tabs) do
+            if tab.key ~= "overview" and QuestieOptionsLayout.MatchesSearch(tab.data, query) then
+                local key = tab.key
+                results[key] = { type = "button", order = index, width = "half", btnLabel = tab.data.title,
+                    func = function() Open(key) end }
+            end
+        end
+        return results
     end
-
-    _SelectPopupTab(visibleTabs[1].key)
-
-    return window
+    if QuestieOptionsEngine.groupedPages then
+        items.intro = { type = "text", order = 1, width = "full", title = "Quick settings",
+            description = "Search all pages above or select a category in the AddOns sidebar." }
+    end
+    local function Quick(group, key, source, order, title, width, description)
+        if not source or source.visible == false then return end
+        local item = {}
+        for field, value in pairs(source) do item[field] = value end
+        item.order, item.title, item.width = order, title, width
+        item.description, item.newline = description, false
+        group[key] = item
+    end
+    local links = { map = 1, icons = 2, tracker = 3 }
+    for _, tab in ipairs(tabs) do
+        local order, key = links[tab.key], tab.key
+        if order then
+            shortcuts[key] = {
+                type = "button", order = order, width = 0.24, align = "CENTER", btnLabel = tab.data.title,
+                func = function() Open(key) end,
+            }
+        end
+        local source = tab.data.items
+        if key == "map" then
+            Quick(display, "terrainView", source.terrainView, 1, "Terrain detail", "half")
+            Quick(display, "unexplored", source.unexplored, 2, "Unexplored areas", "half")
+        elseif key == "icons" and source.General then
+            Quick(quests, "questieWorld", source.General.items.questieWorld, 2, "World map quest pins", "half")
+            Quick(quests, "questieMini", source.General.items.questieMini, 3, "Minimap quest pins", "half")
+        elseif key == "tracker" and source.group_quests then
+            Quick(quests, "autoTrackQuests", source.group_quests.items.autoTrackQuests, 1, "Automatically track quests", "full",
+                "Turning this off clears tracked quests so you can choose them manually.")
+        end
+    end
+    shortcuts.journey = {
+        type = "button", order = 4, width = 0.24, align = "CENTER", btnLabel = "My Journey",
+        func = function()
+            QuestieOptionsEngine:HideFrame()
+            QuestieJourney:ToggleJourneyWindow()
+        end,
+    }
+    if next(quests) then items.quests = { type = "container", title = "Quest tracking & pins", order = 3, items = quests } end
+    if next(display) then items.display = { type = "container", title = "World map display", order = 4, items = display } end
+    items.shortcuts = { type = "container", title = "Shortcuts", order = 5, items = shortcuts }
+    return { key = "overview", data = { title = "Overview", pageTitle = QuestieOptionsEngine.title, items = items,
+        searchPages = QuestieOptionsEngine.groupedPages and SearchPages or nil } }
 end
-
--------------------------
--- Public functions
--------------------------
 
 ---Defines every tab and registers them with Blizzard's settings panel, with empty canvases.
 ---Runs in the startup coroutine, because all the tab definitions together are too much for one frame in Hardcore.
@@ -465,9 +542,9 @@ end
 function QuestieOptionsEngine:Initialize()
     local tabs = {}
     for key, tabFile in pairs(self.tabs) do
-        local data = tabFile:Initialize()
-        if data.visible ~= false then
-            table.insert(tabs, {key = key, data = data})
+        local tab = _GetTab(key, tabFile)
+        if tab.data.visible ~= false then
+            table.insert(tabs, tab)
         end
         coYield()
     end
@@ -482,21 +559,24 @@ function QuestieOptionsEngine:Initialize()
         return aOrder < bOrder
     end)
 
-    local mainCategory
+    if self.PrepareWorkspace then self.PrepareWorkspace(tabsByKey) end
+    if self.groupedPages then tabs = _NativePages(tabs) end
+    if self.overview then
+        table.insert(tabs, 1, _Overview(tabs))
+    end
     for _, tab in ipairs(tabs) do
-        local canvas = _CreateCanvas(UIParent, tab, RenderMode.BLIZZARD)
+        local canvas = _CreateCanvas(tab, "QuestieOptionsTab_Blizz_" .. tab.key)
         local category
         if mainCategory then
             category = Settings.RegisterCanvasLayoutSubcategory(mainCategory, canvas, l10n(tab.data.title))
         else
-            category = Settings.RegisterCanvasLayoutCategory(canvas, "DeV's Quest Tracker")
+            category = Settings.RegisterCanvasLayoutCategory(canvas, self.title)
             mainCategory = category
         end
+        categories[tab.key], categoryCanvases[category] = category, canvas
         Settings.RegisterAddOnCategory(category)
         coYield()
     end
-
-    visibleTabs = tabs
 end
 
 ---Updates the controls on every visible canvas to show the current settings.
@@ -508,69 +588,6 @@ function QuestieOptionsEngine:RefreshStates()
             _RefreshCanvas(canvas)
         end
     end
-end
-
-local function _PopupTabMatchesSearch(tab)
-    if QuestieOptionsEngine.searchText == "" then
-        return true
-    end
-
-    return QuestieOptionsLayout.MatchesSearch({
-        title = tab.data.title,
-        description = tab.data.subtitle,
-        items = tab.data.items,
-    }, QuestieOptionsEngine.searchText)
-end
-
-local function _UpdatePopupTabVisibility()
-    for _, tab in ipairs(visibleTabs) do
-        local matches = QuestieOptionsEngine.searchText == "" or _PopupTabMatchesSearch(tab)
-        sideTabs[tab.key]:SetShown(matches)
-    end
-end
-
-local function _RebuildPopupCanvases()
-    for _, canvas in pairs(popupCanvases) do
-        local wasShown = canvas:IsShown()
-        _DiscardFailedBuild(canvas, wasShown)
-        if wasShown then
-            -- Start the replacement directly. The old content remains visible until the new
-            -- content is committed, so restarting a search build must not hide the canvas.
-            _OnCanvasShown(canvas)
-        end
-    end
-end
-
----Changes the popup's option search and rebuilds every matching tab with matching items.
----@param searchText string
-function QuestieOptionsEngine:SetSearchText(searchText)
-    searchText = strtrim(searchText or "")
-    if self.searchText == searchText then
-        return
-    end
-
-    self.searchText = searchText
-
-    if not self.popup then
-        return
-    end
-
-    local selectedKey
-    for _, tab in ipairs(visibleTabs) do
-        if _PopupTabMatchesSearch(tab) then
-            selectedKey = selectedKey or tab.key
-            if popupCanvases[tab.key]:IsShown() then
-                selectedKey = tab.key
-                break
-            end
-        end
-    end
-    if selectedKey then
-        _SelectPopupTab(selectedKey)
-    end
-
-    _UpdatePopupTabVisibility()
-    _RebuildPopupCanvases()
 end
 
 local isRefreshQueued = false
@@ -588,34 +605,129 @@ function QuestieOptionsEngine:QueueRefresh()
     end
 end
 
-function QuestieOptionsEngine:HideFrame()
-    if QuestieOptionsEngine.popup then
-        QuestieOptionsEngine.popup:Hide()
+local pageOrder = {
+    { "map", "World map" }, { "icons", "Icon settings" }, { "addons", "Addon icons" },
+    { "filters", "Quest filters" }, { "appearance", "Icon appearance" },
+    { "travel", "Travel & dungeons" }, { "minimap", "Minimap" },
+    { "order", "Quest order" }, { "tracker", "Tracker behavior" },
+    { "style", "Tracker appearance" }, { "auto", "Automation" },
+    { "general", "General" }, { "profiles", "Profiles" },
+    { "nameplate", "Nameplates" }, { "dbm", "DBM HUD" }, { "advanced", "Advanced" },
+}
+local iconTabs = { "icons", "filters", "appearance", "addons" }
+local iconFilters = { icon_toggles_group = true, Quests = true, turnins = true, objectives = true, questLevels = true }
+local trackerPages = { group_quest_list = "order", group_category_order = "order", group_fonts = "style",
+    group_header = "style", group_background = "style" }
+
+local function _PageKey(tab, key)
+    if tab == "tracker" then return trackerPages[key] or tab end
+    if tab == "icons" then
+        if key == "otherAddons" then return "addons" end
+        if iconFilters[key] then return "filters" end
+        if key == "appearance" then return "appearance" end
+    elseif tab == "map" and (key == "dungeons" or key == "travel") then
+        return "travel"
     end
+    return tab
 end
 
-function QuestieOptionsEngine:ShowFrame()
-    -- Only reachable right after login, because Initialize runs for just a few frames
-    if not visibleTabs then
-        print(Questie:Colorize(l10n("Please wait a moment for Questie to finish loading")))
+local function _PageData()
+    local pages = {}
+    local function Add(key, title, name, item)
+        if not pages[key] then pages[key] = { key = key, revision = 0, data = { title = title, items = {} } } end
+        pages[key].data.items[name] = item
+    end
+    local titles = {}
+    for _, entry in ipairs(pageOrder) do titles[entry[1]] = entry[2] end
+    for key, tab in pairs(tabsByKey) do
+        if titles[key] and tab.data.visible ~= false then
+            for name, item in pairs(tab.data.items) do
+                local page = _PageKey(key, name)
+                if key == "map" and name == "coordinates" then
+                    local fields = item.items
+                    Add("minimap", titles.minimap, "coordinates", fields.minimap)
+                    item = { type = item.type, title = item.title, order = item.order,
+                        items = { location = fields.location, precision = fields.precision } }
+                end
+                Add(page, titles[page] or titles.icons, name, item)
+            end
+        end
+    end
+    for _, key in ipairs(iconTabs) do
+        if key ~= "addons" and pages[key] then pages[key].data.items.show_icons = tabsByKey.icons.data.items.show_icons end
+    end
+    local function Shortcut(page, name, label, target, order)
+        if pages[page] and pages[target] then
+            Add(page, titles[page], name, { type = "button", order = order, width = "half", btnLabel = label,
+                func = function() QuestieOptionsEngine:ShowFrame(target) end })
+        end
+    end
+    Shortcut("icons", "filterLink", titles.filters, "filters", 2.1)
+    Shortcut("icons", "appearanceLink", titles.appearance, "appearance", 2.2)
+    Shortcut("icons", "addonLink", titles.addons, "addons", 2.3)
+    Shortcut("minimap", "visibility", "Icon visibility", "icons", 4)
+    Shortcut("minimap", "scale", "Icon size and fading", "appearance", 5)
+    Shortcut("travel", "travelPins", "Travel icons", "icons", 35)
+    Shortcut("tracker", "orderLink", "Quest order and presets", "order", 2.9)
+    return pages
+end
+
+_NativePages = function(tabs)
+    local pages, ordered, known = _PageData(), {}, {}
+    for _, entry in ipairs(pageOrder) do
+        local key = entry[1]
+        known[key] = true
+        if pages[key] then table.insert(ordered, pages[key]) end
+    end
+    for _, tab in ipairs(tabs) do
+        if not known[tab.key] then table.insert(ordered, tab) end
+    end
+    local icons = tabsByKey.icons
+    if icons and icons.data.refreshItems then
+        local function RefreshIcons()
+            if not icons.data.refreshItems() then return end
+            local updated = _PageData()
+            for _, key in ipairs(iconTabs) do
+                if pages[key] and updated[key] then
+                    pages[key].data.items = updated[key].data.items
+                    pages[key].revision = pages[key].revision + 1
+                end
+            end
+        end
+        for _, key in ipairs(iconTabs) do
+            if pages[key] then pages[key].data.refreshItems = RefreshIcons end
+        end
+    end
+    return ordered
+end
+
+function QuestieOptionsEngine:IsShown()
+    for _, canvas in ipairs(canvases) do
+        if not canvas.embedded and canvas:IsVisible() then return true end
+    end
+    return false
+end
+
+function QuestieOptionsEngine:HideFrame()
+    if self:IsShown() then HideUIPanel(SettingsPanel) end
+end
+
+---@param tabKey string? AddOn category to open. Defaults to the main category.
+function QuestieOptionsEngine:ShowFrame(tabKey)
+    local category = categories[tabKey] or mainCategory
+    if not category then
+        print(Questie:Colorize(l10n("Please wait a moment for DeV’s Quest Tracker to finish loading")))
         return
     end
-
-    if not QuestieOptionsEngine.popup then
-        QuestieOptionsEngine.popup = _CreatePopup()
-    end
-    QuestieOptionsEngine.popup:Show()
-end
-
----@return boolean
-function QuestieOptionsEngine:IsShown()
-    return QuestieOptionsEngine.popup ~= nil and QuestieOptionsEngine.popup:IsShown()
+    local canvas = categoryCanvases[category]
+    if canvas:IsVisible() then _OnCanvasShown(canvas) end
+    Settings.OpenToCategory(category:GetID())
 end
 
 function QuestieOptionsEngine:ToggleConfigWindow()
-    if QuestieOptionsEngine:IsShown() then
-        QuestieOptionsEngine:HideFrame()
+    if self:IsShown() then
+        self:HideFrame()
     else
-        QuestieOptionsEngine:ShowFrame()
+        self:ShowFrame()
     end
 end

@@ -344,6 +344,9 @@ function _QuestEventHandler:HandleQuestAccepted(questId, isRetry)
     questLog[questId].state = QUEST_LOG_STATES.QUEST_ACCEPTED
     QuestieQuest:SetObjectivesDirty(questId)
 
+    if Questie.IsForever and Questie.db.profile.trackerEnabled then
+        QuestieLoader:ImportModule("TrackerUtils").AcceptAndReveal(questId)
+    end
     QuestieJourney:AcceptQuest(questId)
     if isRetry then
         _QueueTrackerUpdate()

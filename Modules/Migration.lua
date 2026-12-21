@@ -9,7 +9,7 @@ local migrationFunctions = {
     [1] = function()
         -- this is the big Questie v9.0 settings refactor, implementing profiles
         if Questie.db.char then -- if you actually have previous settings, then on first startup we should notify you of this
-            Questie:Print("[Migration] Migrated Questie for v9.0. This will reset all Questie settings to default. Journey history has been preserved.")
+            Questie:Print("[Migration] Migrated DeV’s Quest Tracker for v9.0. This will reset all DeV’s Quest Tracker settings to default. Journey history has been preserved.")
         end
         -- theres no need to delete old settings, since we read/write to different addresses now;
         -- old settings can linger unused unless you roll back versions, no harm no foul
@@ -376,6 +376,19 @@ local migrationFunctions = {
         if profile.trackerGroupCompletedQuests == nil then
             profile.trackerGroupCompletedQuests = true
         end
+    end,
+    [61] = function()
+        local profile = Questie.db.profile
+        -- Existing explicit opt-outs retain their value when the default changes.
+        if profile.trackerAutoOpenCurrentZone == nil then
+            profile.trackerAutoOpenCurrentZone = true
+        end
+        profile.trackerCategoryPresets = profile.trackerCategoryPresets or {}
+    end,
+    [62] = function()
+        local p = Questie.db.profile
+        if p.trackerCompact == nil then p.trackerCompact = false end
+        if p.trackerMapHover == nil then p.trackerMapHover = true end
     end,
 }
 

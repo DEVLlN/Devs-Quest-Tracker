@@ -2,6 +2,14 @@
 local l10n = QuestieLoader:ImportModule("l10n")
 
 local trackerUILocales = {
+    ["Highlight in shop"] = { ["enUS"] = true },
+    ["Mark nearest vendor"] = { ["enUS"] = true },
+    ["Search auction house"] = { ["enUS"] = true },
+    ["Open recipe or find its source"] = { ["enUS"] = true },
+    ["Waypoint set for %s."] = { ["enUS"] = true },
+    ["Sources %d to %d of %d (click for next page)"] = {
+        ["enUS"] = true,
+    },
     ["Combat Category Toggles (Beta)"] = {
         ["enUS"] = true,
     },
@@ -41,16 +49,16 @@ local trackerUILocales = {
         ["zhCN"] = "任务追踪器",
         ["zhTW"] = "任務",
     },
-    ["Questie Tracker"] = {
+    ["DeV’s Quest Tracker Tracker"] = {
         ["enUS"] = true,
         ["deDE"] = "Aktive Quests",
-        ["esES"] = "Rastreador de Questie",
-        ["esMX"] = "Rastreador de Questie",
-        ["frFR"] = "Suivi de Questie",
+        ["esES"] = "Rastreador de DeV’s Quest Tracker",
+        ["esMX"] = "Rastreador de DeV’s Quest Tracker",
+        ["frFR"] = "Suivi de DeV’s Quest Tracker",
         ["koKR"] = "활성 퀘스트",
-        ["ptBR"] = "Rastreador de Questie",
+        ["ptBR"] = "Rastreador de DeV’s Quest Tracker",
         ["ruRU"] = "Активные задания",
-        ["zhCN"] = "Questie追踪器",
+        ["zhCN"] = "DeV’s Quest Tracker追踪器",
         ["zhTW"] = "任務",
     },
     ---------------------------------------------------------
@@ -155,17 +163,17 @@ local trackerUILocales = {
         ["zhTW"] = "鎖定時拖曳移動",
     },
     -- VoiceOver Integration
-    ["Toggle Questie Tracker"] = {
+    ["Toggle DeV’s Quest Tracker Tracker"] = {
         ["enUS"] = true,
-        ["deDE"] = "Questie-Tracker zeigen/verstecken",
-        ["esES"] = "Mostrar/ocultar el rastreador de Questie",
-        ["esMX"] = "Mostrar/ocultar el rastreador de Questie",
-        ["frFR"] = "Afficher/cacher le suivi de quêtes de Questie",
-        ["koKR"] = "Questie 추적기 표시",
-        ["ptBR"] = "Mostrar/ocultar o rastreador do Questie",
-        ["ruRU"] = "Включить трекер Questie",
-        ["zhCN"] = "切换Questie追踪器",
-        ["zhTW"] = "切換Questie追蹤器",
+        ["deDE"] = "DeV’s Quest Tracker-Tracker zeigen/verstecken",
+        ["esES"] = "Mostrar/ocultar el rastreador de DeV’s Quest Tracker",
+        ["esMX"] = "Mostrar/ocultar el rastreador de DeV’s Quest Tracker",
+        ["frFR"] = "Afficher/cacher le suivi de quêtes de DeV’s Quest Tracker",
+        ["koKR"] = "DeV’s Quest Tracker 추적기 표시",
+        ["ptBR"] = "Mostrar/ocultar o rastreador do DeV’s Quest Tracker",
+        ["ruRU"] = "Включить трекер DeV’s Quest Tracker",
+        ["zhCN"] = "切换DeV’s Quest Tracker追踪器",
+        ["zhTW"] = "切換DeV’s Quest Tracker追蹤器",
     },
     ---------------------------------------------------------
     -- Quest/Achievement Right Click Menu
@@ -391,17 +399,17 @@ local trackerUILocales = {
         ["zhCN"] = "任务失败！",
         ["zhTW"] = "任務失敗！",
     },
-    ["Opening the quest log from Questie is disabled in controller mode. Open it with your controller instead."] = {
+    ["Opening the quest log from DeV’s Quest Tracker is disabled in controller mode. Open it with your controller instead."] = {
         ["enUS"] = true,
-        ["deDE"] = "Das Öffnen des Questlogs über Questie ist im Controller-Modus deaktiviert. Öffne es stattdessen mit deinem Controller.", -- AI 🤖
-        ["esES"] = "Abrir el registro de misiones desde Questie está desactivado en el modo mando. Ábrelo con tu mando en su lugar.", -- AI 🤖
-        ["esMX"] = "Abrir el registro de misiones desde Questie está desactivado en el modo de control. Ábrelo con tu control en su lugar.", -- AI 🤖
-        ["frFR"] = "L'ouverture du journal de quêtes depuis Questie est désactivée en mode manette. Ouvrez-le plutôt avec votre manette.", -- AI 🤖
-        ["koKR"] = "컨트롤러 모드에서는 Questie에서 퀘스트 로그를 여는 기능이 비활성 화됩니다. 대신 컨트롤러로 여세요.", -- AI 🤖
-        ["ptBR"] = "Abrir o diário de missões pelo Questie está desativado no modo controle. Abra-o com o seu controle.", -- AI 🤖
-        ["ruRU"] = "Открытие журнала заданий через Questie отключено в режиме контроллера. Откройте его с помощью контроллера.", -- AI 🤖
-        ["zhCN"] = "在手柄模式下，无法通过 Questie 打开任务日志。请改用手柄打开。", -- AI 🤖
-        ["zhTW"] = "在控制器模式下，無法透過 Questie開啟任務日誌。請改用控制器開 啟。", -- AI 🤖
+        ["deDE"] = "Das Öffnen des Questlogs über DeV’s Quest Tracker ist im Controller-Modus deaktiviert. Öffne es stattdessen mit deinem Controller.", -- AI 🤖
+        ["esES"] = "Abrir el registro de misiones desde DeV’s Quest Tracker está desactivado en el modo mando. Ábrelo con tu mando en su lugar.", -- AI 🤖
+        ["esMX"] = "Abrir el registro de misiones desde DeV’s Quest Tracker está desactivado en el modo de control. Ábrelo con tu control en su lugar.", -- AI 🤖
+        ["frFR"] = "L'ouverture du journal de quêtes depuis DeV’s Quest Tracker est désactivée en mode manette. Ouvrez-le plutôt avec votre manette.", -- AI 🤖
+        ["koKR"] = "컨트롤러 모드에서는 DeV’s Quest Tracker에서 퀘스트 로그를 여는 기능이 비활성 화됩니다. 대신 컨트롤러로 여세요.", -- AI 🤖
+        ["ptBR"] = "Abrir o diário de missões pelo DeV’s Quest Tracker está desativado no modo controle. Abra-o com o seu controle.", -- AI 🤖
+        ["ruRU"] = "Открытие журнала заданий через DeV’s Quest Tracker отключено в режиме контроллера. Откройте его с помощью контроллера.", -- AI 🤖
+        ["zhCN"] = "在手柄模式下，无法通过 DeV’s Quest Tracker 打开任务日志。请改用手柄打开。", -- AI 🤖
+        ["zhTW"] = "在控制器模式下，無法透過 DeV’s Quest Tracker開啟任務日誌。請改用控制器開 啟。", -- AI 🤖
     },
     ["Can't open Quest Log while in combat. Open it manually."] = {
         ["enUS"] = true,

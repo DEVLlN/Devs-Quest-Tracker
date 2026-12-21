@@ -33,14 +33,12 @@ local stringtrim, stringgmatch, stringmatch = string.trim, string.gmatch, string
 
 function QuestieSlash.RegisterSlashCommands()
     Questie:RegisterChatCommand("devstracker", QuestieSlash.HandleCommands)
-    Questie:RegisterChatCommand("questieclassic", QuestieSlash.HandleCommands)
-    Questie:RegisterChatCommand("questie", QuestieSlash.HandleCommands)
     Questie:RegisterChatCommand("q", QuestieSlash.HandleCommands)
 end
 
 function QuestieSlash.HandleCommands(input)
     if not Questie.started then
-        print(Questie:Colorize("/questie "..input..":"), l10n("Please wait a moment for Questie to finish loading"))
+        print(Questie:Colorize("/devstracker "..input..":"), l10n("Please wait a moment for DeV’s Quest Tracker to finish loading"))
         return
     end
 
@@ -52,6 +50,11 @@ function QuestieSlash.HandleCommands(input)
 
     local mainCommand = commands[1]
     local subCommand = commands[2]
+
+    if mainCommand == "settings" or mainCommand == "options" then
+        QuestieCombatQueue:Queue(function() QuestieOptionsEngine:ShowFrame(subCommand) end)
+        return
+    end
 
     if mainCommand == "" or not mainCommand then
         QuestieCombatQueue:Queue(function()
@@ -78,16 +81,16 @@ function QuestieSlash.HandleCommands(input)
     if tempCommand then mainCommand = tempCommand end
 
     if mainCommand == "help" or mainCommand == "?" then
-        print(Questie:Colorize(l10n("Questie Commands")));
-        print(Questie:Colorize("/questie"), l10n("Toggles the Config window"));
-        print(Questie:Colorize("/questie toggle"), ("Toggles showing questie on the map and minimap"));
-        print(Questie:Colorize("/questie tomap reset||npc|object [ID or name]"), l10n("Try to add markers for NPCs or objects to the map by search. If the \"tomap\" command is entered without subcommand it will attempt to mark the currently selected target. Searches by ID return exact matches, searches by name return partial matches. The \"reset\" subcommand does not accept additional parameters and just removes all markers."));
-        print(Questie:Colorize("/questie minimap"), l10n("Toggles the Minimap Button for Questie"));
-        print(Questie:Colorize("/questie journey"), l10n("Toggles the My Journey window"));
-        print(Questie:Colorize("/questie tracker reset|show||hide"), ("Toggles the Tracker. Add 'show', 'hide', 'reset' to explicit show/hide or reset the Tracker"));
-        print(Questie:Colorize("/questie flex"), l10n("Flex the amount of quests you have completed so far"));
-        print(Questie:Colorize("/questie doable [questID]"), l10n("Prints whether you are eligibile to do a quest"));
-        print(Questie:Colorize("/questie version"), l10n("Prints Questie and client version info"));
+        print(Questie:Colorize(l10n("DeV’s Quest Tracker Commands")));
+        print(Questie:Colorize("/devstracker"), l10n("Toggles the Config window"));
+        print(Questie:Colorize("/devstracker toggle"), ("Toggles showing DeV’s Quest Tracker on the map and minimap"));
+        print(Questie:Colorize("/devstracker tomap reset||npc|object [ID or name]"), l10n("Try to add markers for NPCs or objects to the map by search. If the \"tomap\" command is entered without subcommand it will attempt to mark the currently selected target. Searches by ID return exact matches, searches by name return partial matches. The \"reset\" subcommand does not accept additional parameters and just removes all markers."));
+        print(Questie:Colorize("/devstracker minimap"), l10n("Toggles the Minimap Button for DeV’s Quest Tracker"));
+        print(Questie:Colorize("/devstracker journey"), l10n("Toggles the My Journey window"));
+        print(Questie:Colorize("/devstracker tracker reset|show||hide"), ("Toggles the Tracker. Add 'show', 'hide', 'reset' to explicit show/hide or reset the Tracker"));
+        print(Questie:Colorize("/devstracker flex"), l10n("Flex the amount of quests you have completed so far"));
+        print(Questie:Colorize("/devstracker doable [questID]"), l10n("Prints whether you are eligibile to do a quest"));
+        print(Questie:Colorize("/devstracker version"), l10n("Prints DeV’s Quest Tracker and client version info"));
         return;
     end
 
@@ -137,7 +140,7 @@ function QuestieSlash.HandleCommands(input)
         if not subCommand then
             local unit = UnitName("target")
             if not unit then
-                print(Questie:Colorize("/questie "..input..":"), l10n("An active target or search parameters are required."))
+                print(Questie:Colorize("/devstracker "..input..":"), l10n("An active target or search parameters are required."))
                 return
             end
             searchType = "npc"
@@ -159,17 +162,17 @@ function QuestieSlash.HandleCommands(input)
             if searchType == "reset" then
                 QuestieMap:ResetManualFrames()
                 QuestieSearchResults.ClearShownItemIds()
-                print(Questie:Colorize("/questie " .. input .. ":"), l10n("All map markers cleared."))
+                print(Questie:Colorize("/devstracker " .. input .. ":"), l10n("All map markers cleared."))
                 return
             end
             -- no search term provided
             if numCommands < 3 then
-                print(Questie:Colorize("/questie "..input..":"), l10n("Search term required."))
+                print(Questie:Colorize("/devstracker "..input..":"), l10n("Search term required."))
                 return
             end
             -- TODO
             if searchType == "item" or searchType == "quest" then
-                print(Questie:Colorize("/questie "..input..":"), "TODO: Implement ShowItem and ShowQuest functions.")
+                print(Questie:Colorize("/devstracker "..input..":"), "TODO: Implement ShowItem and ShowQuest functions.")
                 return
             end
             local isid = tonumber(commands[3])
@@ -185,7 +188,7 @@ function QuestieSlash.HandleCommands(input)
                 end
                 if name then
                     result = {[isid]=true}
-                    print(Questie:Colorize("/questie "..input..":"), l10n("Exact match found, added %s to map.", name))
+                    print(Questie:Colorize("/devstracker "..input..":"), l10n("Exact match found, added %s to map.", name))
                 end
             -- Search term is not an ID
             else
@@ -201,7 +204,7 @@ function QuestieSlash.HandleCommands(input)
                 result = QuestieSearch:Search(search, searchType)
                 local results = QuestieLib:Count(result)
                 if results ~= 0 then
-                    print(Questie:Colorize("/questie "..input..":"), l10n("%d matches found and added to map.", results))
+                    print(Questie:Colorize("/devstracker "..input..":"), l10n("%d matches found and added to map.", results))
                 else
                     result = nil
                 end
@@ -217,7 +220,7 @@ function QuestieSlash.HandleCommands(input)
                 end
             -- if nothing was found inform the user
             else
-                print(Questie:Colorize("/questie "..input..":"), l10n("No match found, nothing added to map."))
+                print(Questie:Colorize("/devstracker "..input..":"), l10n("No match found, nothing added to map."))
             end
             return
         end
@@ -252,16 +255,16 @@ function QuestieSlash.HandleCommands(input)
             gameType = gameType:sub(1, -2) -- remove last dash
         end
 
-        Questie:Print("Questie " .. QuestieLib:GetAddonVersionString() .. ", Client " .. GetBuildInfo() .. " " .. gameType .. ", Locale " .. GetLocale())
+        Questie:Print("DeV’s Quest Tracker " .. QuestieLib:GetAddonVersionString() .. ", Client " .. GetBuildInfo() .. " " .. gameType .. ", Locale " .. GetLocale())
         return
     end
 
     if mainCommand == "doable" or mainCommand == "eligible" or mainCommand == "eligibility" then
         if not subCommand then
-            print(Questie:Colorize("/questie "..input..":"), "Usage: /questie", mainCommand, "<questID>")
+            print(Questie:Colorize("/devstracker "..input..":"), "Usage: /devstracker", mainCommand, "<questID>")
             do return end
         elseif QuestieDB.QueryQuestSingle(tonumber(subCommand), "name") == nil then
-            print(Questie:Colorize("/questie "..input..":"), "Invalid quest ID")
+            print(Questie:Colorize("/devstracker "..input..":"), "Invalid quest ID")
             return
         end
 
@@ -302,7 +305,7 @@ function QuestieSlash.HandleCommands(input)
         local output = table.concat(data, ",") -- generate a string list of the items, comma-separated (for json syntax)
 
         Popup.Dialogs["QUESTIE_ITEMDROPOUTPUT"] = {
-            text = "Questie Item Drop Output",
+            text = "DeV’s Quest Tracker Item Drop Output",
             button2 = CLOSE,
             hasEditBox = true,
             editBoxWidth = 280,
@@ -336,5 +339,5 @@ function QuestieSlash.HandleCommands(input)
     end
 
     -- if no condition returned so far we have received an invalid command
-    print(Questie:Colorize("/questie "..input..":"), l10n("Invalid command. For a list of options please type:"), Questie:Colorize("/questie help"))
+    print(Questie:Colorize("/devstracker "..input..":"), l10n("Invalid command. For a list of options please type:"), Questie:Colorize("/devstracker help"))
 end

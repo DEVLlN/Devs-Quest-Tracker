@@ -1,3 +1,5 @@
+local _, addon = ...
+
 ---@class QuestieMenu
 local QuestieMenu = QuestieLoader:CreateModule("QuestieMenu")
 
@@ -81,6 +83,11 @@ local _townsfolk_texturemap = {
     [professionKeys.RIDING] = "Interface\\Icons\\spell_nature_swiftness",
 }
 
+function QuestieMenu.GetTownsfolkIcon(key)
+    local station = ProfessionStations.stations[key]
+    return (station and station.icon) or _townsfolk_texturemap[key] or ("Interface\\Minimap\\tracking\\" .. strlower(key))
+end
+
 local _townsfolk_order = {
     "Repair",
     "Innkeeper",
@@ -105,7 +112,7 @@ local _townsfolk_order = {
     "Spirit Healer",
 }
 
-local _spawned = {} -- used to check if we have already spawned an icon for this npc
+local _spawned = {} -- category -> NPCs already drawn for that category
 local _spawnTickers = {} -- pending spawn ticker per townsfolk key, cancelled when the key is untracked
 
 ---@param id NpcId
@@ -141,12 +148,37 @@ end
 ---@param key string|number
 ---@return boolean
 local function isTracked(key)
-    return Questie.db.profile.townsfolkConfig[key] or isTrackedAsKnownProfession(key)
+    local config = Questie.db.profile.townsfolkConfig
+    return config and (config[key] or isTrackedAsKnownProfession(key))
+end
+
+local function _SurfaceChoice(key, minimap)
+    local profile = Questie.db.profile
+    local choices = minimap and profile.townsfolkMinimapVisibility or not minimap and profile.townsfolkMapVisibility
+    if choices then return choices[key] end
+end
+
+function QuestieMap.IsManualIconVisible(key, minimap)
+    local choice = _SurfaceChoice(key, minimap)
+    if choice ~= nil then return choice end
+    if key == "any" then return true end
+    if _SurfaceChoice(key, not minimap) ~= nil then return not not isTracked(key) end
+    return true
+end
+
+function QuestieMenu.GetTownsfolkVisibility(key, minimap)
+    local choice = _SurfaceChoice(key, minimap)
+    if choice ~= nil then return choice end
+    return key == "any" or not not isTracked(key)
+end
+
+local function _TrackedOnEitherMap(key)
+    return QuestieMenu.GetTownsfolkVisibility(key, false) or QuestieMenu.GetTownsfolkVisibility(key, true)
 end
 
 local function toggle(key, forceRemove) -- /run QuestieLoader:ImportModule("QuestieMap"):ShowNPC(525, nil, 1, "teaste", {}, true)
     if ProfessionStations.stations[key] then
-        if (not forceRemove) and Questie.db.profile.townsfolkConfig[key] and ProfessionStations.IsStationAvailable(key) then
+        if (not forceRemove) and _TrackedOnEitherMap(key) and ProfessionStations.IsStationAvailable(key) then
             ProfessionStations.ShowAll(key)
         else
             ProfessionStations.HideAll(key)
@@ -164,9 +196,10 @@ local function toggle(key, forceRemove) -- /run QuestieLoader:ImportModule("Ques
         return
     end
 
-    local icon = _townsfolk_texturemap[key] or ("Interface\\Minimap\\tracking\\" .. strlower(key))
+    local icon = QuestieMenu.GetTownsfolkIcon(key)
+    local tracked = not forceRemove and _TrackedOnEitherMap(key)
     if key == "Mailbox" or key == "Meeting Stones" then -- object type townsfolk
-        if isTracked(key) and (not forceRemove) then
+        if tracked then
             for _, id in pairs(ids) do
                 if key == "Meeting Stones" then
                     local dungeonName, levelRange = MeetingStones:GetLocalizedDungeonNameAndLevelRangeByObjectId(id)
@@ -183,7 +216,9 @@ local function toggle(key, forceRemove) -- /run QuestieLoader:ImportModule("Ques
             end
         end
     else
-        if isTracked(key) and (not forceRemove) then
+        if tracked then
+            _spawned[key] = _spawned[key] or {}
+            local spawned = _spawned[key]
             local faction = UnitFactionGroup("Player")
             local timer
             local e = 1
@@ -195,13 +230,13 @@ local function toggle(key, forceRemove) -- /run QuestieLoader:ImportModule("Ques
                 local start = e
                 while e < max and e-start < 32 do
                     local id = ids[e]
-                    if (not _spawned[id]) then
+                    if not spawned[id] then
                         local friendly = QuestieDB.QueryNPCSingle(id, "friendlyToFaction")
                         if ((not friendly) or friendly == "AH" or (faction == "Alliance" and friendly == "A") or (faction == "Horde" and friendly == "H")) and (not QuestieCorrections.questNPCBlacklist[id]) then
                             local npcTitle = getNpcTitle(id, key)
 
                             QuestieMap:ShowNPC(id, icon, 1.2, npcTitle, {}, true, key, true)
-                            _spawned[id] = true
+                            spawned[id] = true
                         end
                     end
                     e = e + 1
@@ -222,15 +257,23 @@ local function toggle(key, forceRemove) -- /run QuestieLoader:ImportModule("Ques
             end
             for _, id in pairs(ids) do
                 QuestieMap:UnloadManualFrames(id, key)
-                _spawned[id] = nil
             end
+            _spawned[key] = nil
         end
     end
 end
 
+function QuestieMenu.SetTownsfolkVisibility(key, minimap, shown)
+    local wasTracked = _TrackedOnEitherMap(key)
+    local profile = Questie.db.profile
+    local field = minimap and "townsfolkMinimapVisibility" or "townsfolkMapVisibility"
+    profile[field] = profile[field] or {}
+    profile[field][key] = shown
+    if key ~= "any" and wasTracked ~= _TrackedOnEitherMap(key) then toggle(key) end
+end
+
 local function build(key)
-    local station = ProfessionStations.stations[key]
-    local icon = (station and station.icon) or _townsfolk_texturemap[key] or ("Interface\\Minimap\\tracking\\" .. strlower(key))
+    local icon = QuestieMenu.GetTownsfolkIcon(key)
 
     return {
         text = l10n(tostring(key)),
@@ -242,7 +285,7 @@ local function build(key)
 end
 
 local function buildProfession(key, localizedText)
-    local icon = _townsfolk_texturemap[key] or ("Interface\\Minimap\\tracking\\" .. strlower(key))
+    local icon = QuestieMenu.GetTownsfolkIcon(key)
 
     return {
         text = localizedText,
@@ -267,7 +310,7 @@ function QuestieMenu.RefreshKnownProfessionTrainers()
     for key in pairs(Townsfolk.professionTrainers) do
         if (not Questie.db.profile.townsfolkConfig[key]) then
             local shownFrames = QuestieMap.manualFrames[key]
-            if isTracked(key) or _spawnTickers[key] or (shownFrames and next(shownFrames)) then
+            if _TrackedOnEitherMap(key) or _spawnTickers[key] or (shownFrames and next(shownFrames)) then
                 toggle(key)
             end
         end
@@ -288,7 +331,14 @@ function QuestieMenu:OnLogin(forceRemove) -- toggle all icons
             ["Alchemy Lab"] = false,
         }
     end
-    for key in pairs(Questie.db.profile.townsfolkConfig) do
+    local profile = Questie.db.profile
+    local keys = {}
+    for _, choices in ipairs({ profile.townsfolkConfig, profile.townsfolkMapVisibility or {}, profile.townsfolkMinimapVisibility or {} }) do
+        for key in pairs(choices) do
+            if key ~= "any" then keys[key] = true end
+        end
+    end
+    for key in pairs(keys) do
         if forceRemove then
             toggle(key, forceRemove)
         end
@@ -296,7 +346,7 @@ function QuestieMenu:OnLogin(forceRemove) -- toggle all icons
     end
     if Questie.db.profile.townsfolkKnownProfessions then
         for key in pairs(QuestieProfessions:GetPlayerProfessions()) do
-            if Townsfolk.professionTrainers[key] and (not Questie.db.profile.townsfolkConfig[key]) then
+            if Townsfolk.professionTrainers[key] and not keys[key] then
                 if forceRemove then
                     toggle(key, forceRemove)
                 end
@@ -408,15 +458,11 @@ function QuestieMenu.buildTownsfolkMenu()
     return townsfolkMenu
 end
 
----Shows the main Questie menu and its optional QuestieTrace entry.
----@param anchorFrame Frame? Opens the menu to the right of this frame instead of at the cursor
-function QuestieMenu:Show(anchorFrame)
-    if not Questie.db.profile.townsfolkConfig then
-        Questie.db.profile.townsfolkConfig = {}
-    end
+local function _BuildLegacyMapIconMenu()
     local menuTable = QuestieMenu.buildTownsfolkMenu()
     tinsert(menuTable, { text= l10n("Available Quest"), func = function()
         local value = not Questie.db.profile.showAvailableQuests
+        Questie.db.profile.showAvailableQuestsHiddenOn = nil
         Questie.db.profile.showAvailableQuests = value
         QuestieQuest:ToggleNotes(value)
         QuestieQuest:SmoothReset()
@@ -433,12 +479,28 @@ function QuestieMenu:Show(anchorFrame)
     end, icon=QuestieLib.AddonPath.."Icons\\available_gray.blp", checked=function() return Questie.db.profile.lowLevelStyle==Questie.LOWLEVEL_ALL end, keepShownOnClick=true})
     tinsert(menuTable, { text= l10n("Objective"), func = function()
         local value = not Questie.db.profile.enableObjectives
+        Questie.db.profile.enableObjectivesHiddenOn = nil
         Questie.db.profile.enableObjectives = value
         QuestieQuest:ToggleNotes(value)
         QuestieQuest:SmoothReset()
     end, icon=QuestieLib.AddonPath.."Icons\\event.blp", checked=function() return Questie.db.profile.enableObjectives end, keepShownOnClick=true})
     tinsert(menuTable, {text= l10n("Profession Trainers"), menuList=QuestieMenu.buildProfessionMenu()})
     tinsert(menuTable, {text= l10n("Vendor"), menuList=QuestieMenu.buildVendorMenu()})
+    return menuTable
+end
+
+---Shows the main Questie menu and its optional QuestieTrace entry.
+---@param anchorFrame Frame? Opens the menu to the right of this frame instead of at the cursor
+function QuestieMenu:Show(anchorFrame)
+    if not Questie.db.profile.townsfolkConfig then
+        Questie.db.profile.townsfolkConfig = {}
+    end
+    local menuTable
+    if addon and addon.MapIcons then
+        menuTable = {{ text = l10n("On the map"), func = function() addon.OpenOptions("icons") end }}
+    else
+        menuTable = _BuildLegacyMapIconMenu()
+    end
 
     tinsert(menuTable, div)
 
@@ -478,7 +540,7 @@ function QuestieMenu:Show(anchorFrame)
         end
     end})
 
-    tinsert(menuTable, { text= l10n("Questie Options"), func=function()
+    tinsert(menuTable, { text= l10n("DeV’s Quest Tracker Options"), func=function()
         if QuestieJourney:IsShown() then
             QuestieJourney:ToggleJourneyWindow()
         end

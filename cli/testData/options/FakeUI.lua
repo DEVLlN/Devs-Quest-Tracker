@@ -11,19 +11,20 @@
 local FakeUI = {}
 
 local GLOBALS = {
-    "CreateFrame", "UIParent", "SettingsPanel", "CreateScrollBoxLinearView", "ScrollUtil", "Settings", "GameTooltip",
+    "CreateFrame", "UIParent", "SettingsPanel", "HideUIPanel", "CreateScrollBoxLinearView", "ScrollUtil", "Settings", "GameTooltip",
     "ColorPickerFrame", "NineSliceUtil", "UISpecialFrames", "tinsert", "GetScreenHeight", "CreateFont",
-    "GameFontHighlightSmall", "C_Timer", "GetTime", "GetTimePreciseSec", "PlaySound", "SOUNDKIT", "IsMouseButtonDown",
+    "GameFontHighlightSmall", "C_Timer", "GetCursorPosition", "GetTime", "GetTimePreciseSec", "PlaySound", "SOUNDKIT", "IsMouseButtonDown",
     "strtrim", "print", "LibStub", "debugstack", "wipe", "OKAY", "Menu",
 }
 
 -- Art and setup calls that have no behavior worth simulating
 local NO_OP_METHODS = {
-    "AddMaskTexture", "ClearAllPoints", "EnableMouse", "RegisterForClicks", "SetAllPoints", "SetAtlas", "SetAutoFocus",
+    "AddMaskTexture", "ClearAllPoints", "EnableMouse", "RegisterForClicks", "RegisterForDrag", "SetAllPoints", "SetAtlas",
+    "SetAutoFocus", "SetBackdrop", "SetBackdropColor", "SetBackdropBorderColor",
     "SetBlendMode", "SetCheckedTexture", "SetClampedToScreen", "SetColorTexture", "SetDisabledCheckedTexture",
     "SetDisabledTexture", "SetDrawLayer", "SetFixedWidth", "SetFontHeight", "SetFontString",
     "SetFrameStrata", "SetHighlightAtlas", "SetHighlightTexture", "SetHorizTile", "SetJustifyH", "SetJustifyV",
-    "SetMaxLetters", "SetMovable", "SetNormalTexture", "SetPortraitTextureRaw", "SetPushedTexture",
+    "SetMaxLetters", "SetMovable", "SetNormalFontObject", "SetHighlightFontObject", "SetNormalTexture", "SetPortraitTextureRaw", "SetPushedTexture",
     "SetRotation", "SetSnapToPixelGrid", "SetTexCoord", "SetTexelSnappingBias", "SetTexture", "SetTitle", "SetWordWrap",
     "StartMoving", "StopMovingOrSizing",
 }
@@ -175,6 +176,8 @@ function FakeUI.Install()
     function methods:GetWidth() return self.width end
     function methods:GetHeight() return self.height end
     function methods:GetSize() return self.width, self.height end
+    function methods:GetTop() return self.top or 200 end
+    function methods:GetEffectiveScale() return 1 end
     function methods:SetPoint(...) table.insert(self.points, {...}) end
     function methods:GetPoint(index)
         local point = self.points[index] or {}
@@ -183,6 +186,7 @@ function FakeUI.Install()
     function methods:SetFrameLevel(level) self.frameLevel = level end
     function methods:GetFrameLevel() return self.frameLevel end
     function methods:GetStringWidth() return ui.stringWidth end
+    methods.GetUnboundedStringWidth = methods.GetStringWidth
     function methods:GetStringHeight() return ui.stringHeight end
     function methods:IsMouseOver() return self.mouseOver == true end
 
@@ -207,6 +211,7 @@ function FakeUI.Install()
     function methods:HasFocus() return self.hasFocus == true end
     function methods:ClearFocus() self.hasFocus = false; FireScript(self, "OnEditFocusLost") end
     function methods:SetAlpha(alpha) self.alpha = alpha end
+    function methods:GetAlpha() return self.alpha or 1 end
     function methods:SetDesaturated(isDesaturated) self.isDesaturated = isDesaturated end
     function methods:SetVertexColor(...) self.vertexColor = {...} end
     function methods:SetTextColor(...) self.textColor = {...} end
@@ -288,6 +293,7 @@ function FakeUI.Install()
     -- Scroll frames
     function methods:Layout() self.layouts = (self.layouts or 0) + 1 end
     function methods:FullUpdate() self.fullUpdates = (self.fullUpdates or 0) + 1 end
+    function methods:ScrollToOffset(offset) self.scrollOffset = offset end
 
     _G.CreateFrame = function(frameType, name, parent, template)
         return NewFrame(frameType, name, parent, template)
@@ -309,14 +315,29 @@ function FakeUI.Install()
         return {SetPadding = function() end, SetPanExtent = function() end}
     end
     _G.CreateFont = function(name) return NewFrame("Font", name) end
+    _G.HideUIPanel = function(panel) panel:Hide() end
+    local selectedCategory
     _G.Settings = {
+        OpenToCategory = function(id)
+            local category = assert(ui.categories[id])
+            if selectedCategory and selectedCategory ~= category then
+                ui.ClearCanvas(selectedCategory.canvas)
+            end
+            selectedCategory = category
+            _G.SettingsPanel:Show()
+            ui.DisplayCanvas(category.canvas)
+        end,
         RegisterCanvasLayoutCategory = function(canvas, name)
             local category = {canvas = canvas, name = name}
+            category.id = #ui.categories + 1
+            category.GetID = function(self) return self.id end
             table.insert(ui.categories, category)
             return category
         end,
         RegisterCanvasLayoutSubcategory = function(parentCategory, canvas, name)
             local category = {canvas = canvas, name = name, parent = parentCategory}
+            category.id = #ui.categories + 1
+            category.GetID = function(self) return self.id end
             table.insert(ui.categories, category)
             return category
         end,

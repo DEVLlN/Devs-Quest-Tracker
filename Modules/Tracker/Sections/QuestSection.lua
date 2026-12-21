@@ -1,3 +1,6 @@
+---@type TrackerCategoryOrder
+local TrackerCategoryOrder = QuestieLoader:ImportModule("TrackerCategoryOrder")
+
 ---@class QuestSection
 local QuestSection = QuestieLoader:CreateModule("QuestSection")
 
@@ -5,6 +8,8 @@ local QuestSection = QuestieLoader:CreateModule("QuestSection")
 local TrackerLayout = QuestieLoader:ImportModule("TrackerLayout")
 ---@type LineBuilder
 local LineBuilder = QuestieLoader:ImportModule("LineBuilder")
+---@type TrackerLinePool
+local TrackerLinePool = QuestieLoader:ImportModule("TrackerLinePool")
 ---@type TrackerData
 local TrackerData = QuestieLoader:ImportModule("TrackerData")
 ---@type TrackerUtils
@@ -14,9 +19,83 @@ local TrackerQuestTimers = QuestieLoader:ImportModule("TrackerQuestTimers")
 ---@type l10n
 local l10n = QuestieLoader:ImportModule("l10n")
 
+---@type QuestieTracker
+local QuestieTracker = QuestieLoader:ImportModule("QuestieTracker")
+---@type QuestieCombatQueue
+local QuestieCombatQueue = QuestieLoader:ImportModule("QuestieCombatQueue")
+
+local SOURCES_PER_PAGE = 20
+-- Keep only one loot list open so several long lists cannot fill the tracker together.
+local expandedSourcesQuest, expandedSourcesObjective
+local firstSource = 1
+
+local function _RefreshSources()
+    QuestieCombatQueue:Queue(function()
+        QuestieTracker:Update()
+    end)
+end
+
+local function _DrawEnemySources(line, quest, objectiveIndex, enemyNames, rightInset, margins)
+    local expanded = expandedSourcesQuest == quest.Id and expandedSourcesObjective == objectiveIndex
+    local button = line.expandQuest
+    button:ClearAllPoints()
+    button:SetPoint("TOPRIGHT", line.label, "TOPLEFT", -2, 1)
+    button:SetMode(expanded and 1 or 0)
+    button.onToggleSources = function()
+        if expandedSourcesQuest == quest.Id and expandedSourcesObjective == objectiveIndex then
+            expandedSourcesQuest, expandedSourcesObjective = nil, nil
+        else
+            expandedSourcesQuest, expandedSourcesObjective = quest.Id, objectiveIndex
+            firstSource = 1
+        end
+        _RefreshSources()
+    end
+    button:Show()
+    if not expanded then
+        return line
+    end
+
+    local count = #enemyNames
+    local lastPageStart = math.floor((count - 1) / SOURCES_PER_PAGE) * SOURCES_PER_PAGE + 1
+    local first = math.min(firstSource, lastPageStart)
+    local last = math.min(first + SOURCES_PER_PAGE - 1, count)
+    local marginLeft = margins.objective + 10
+    if count > SOURCES_PER_PAGE then
+        line = LineBuilder.AddObjective({
+            text = l10n("Sources %d to %d of %d (click for next page)", first, last, count),
+            clickMode = "quest",
+            target = quest,
+            marginLeft = marginLeft,
+            rightInset = rightInset,
+        })
+        if not line then
+            return nil
+        end
+        line.onNextSources = function()
+            firstSource = last < count and last + 1 or 1
+            _RefreshSources()
+        end
+    end
+    for index = first, last do
+        local name = enemyNames[index]
+        line = LineBuilder.AddObjective({
+            text = name,
+            clickMode = "quest",
+            target = quest,
+            marginLeft = marginLeft,
+            rightInset = rightInset,
+        })
+        if not line then
+            return nil
+        end
+        line.targetName = name
+    end
+    return line
+end
+
 local SPECIAL_GROUPS = {
-    pinned = {key = "Questie:PinnedQuests", title = "Pinned Quests"},
-    completed = {key = "Questie:CompletedQuests", title = "Completed Quests"},
+    pinned = {key = TrackerCategoryOrder.Pinned, title = "Pinned Quests"},
+    completed = {key = TrackerCategoryOrder.Completed, title = "Completed Quests"},
 }
 
 local DUNGEON_CATEGORY = 2
@@ -27,7 +106,7 @@ local UNLISTED_DUNGEON_ACTIVITIES = {802, 1607, 1693}
 local DUNGEON_HEADER_AREAS = {717, 796, 1477, 1581, 1583, 2017, 2557, 16919}
 local dungeonHeaders
 
-local function _GetDungeonHeaders()
+function QuestSection.GetDungeonHeaders()
     if dungeonHeaders then
         return dungeonHeaders
     end
@@ -35,7 +114,7 @@ local function _GetDungeonHeaders()
     local groupFinder = _G.C_LFGList
     local headers = {}
     for _, areaId in ipairs(DUNGEON_HEADER_AREAS) do
-        local name = C_Map.GetAreaInfo(areaId)
+        local name = C_Map.GetAreaInfo and C_Map.GetAreaInfo(areaId)
         if name then
             headers[name] = true
         end
@@ -53,6 +132,9 @@ local function _GetDungeonHeaders()
         end
     end
 
+    if not (groupFinder and groupFinder.GetAvailableActivities and groupFinder.GetActivityInfoTable) then
+        return headers
+    end
     local activities = groupFinder.GetAvailableActivities(DUNGEON_CATEGORY)
     for _, activityId in ipairs(activities or {}) do
         _AddActivity(activityId)
@@ -71,10 +153,48 @@ end
 ---@param complete number
 ---@return boolean
 local function _IsQuestShown(questId, quest, complete)
+    if Questie.IsForever and Questie.db.char.betaSnooze and Questie.db.char.betaSnooze[questId] then return false end
     local timedQuest = quest.trackTimedQuest
     return ((complete ~= 1 and (not quest.isComplete)) or Questie.db.profile.trackerShowCompleteQuests or timedQuest)
         and ((Questie.db.profile.autoTrackQuests and (not Questie.db.char.AutoUntrackedQuests[questId]))
         or (not Questie.db.profile.autoTrackQuests and Questie.db.char.TrackedQuests[questId])) and true or false
+end
+
+---Sort the visible quest categories while retaining the objective sort within each category.
+function QuestSection.DrawOrdered(ids, details, pinnedIds, completedIds, beforeRegular)
+    local categories = {}
+    local dungeonNames = TrackerUtils.UsesQuestZoneGrouping() and QuestSection.GetDungeonHeaders() or {}
+    local function add(questIds, special)
+        local group = SPECIAL_GROUPS[special]
+        for _, id in ipairs(questIds or {}) do
+            local detail = details[id]
+            if _IsQuestShown(id, detail.quest, detail.quest:IsComplete()) then
+                local key = group and group.key or detail.zoneName
+                local category = categories[key]
+                if not category then
+                    category = {ids = {}, special = special, dungeon = not group and dungeonNames[key]}
+                    categories[key] = category
+                end
+                category.ids[#category.ids + 1] = id
+            end
+        end
+    end
+    add(pinnedIds, "pinned")
+    add(completedIds, "completed")
+    add(ids)
+    TrackerCategoryOrder.SetCategories(categories)
+
+    for _, key in ipairs(TrackerCategoryOrder.GetOrder()) do
+        local category = categories[key]
+        if category then
+            if not category.special and beforeRegular then
+                beforeRegular()
+                beforeRegular = nil
+            end
+            QuestSection.Draw(category.ids, details, category.special)
+        end
+    end
+    if beforeRegular then beforeRegular() end
 end
 
 local function _IsMinimizable(quest, complete)
@@ -117,15 +237,29 @@ function QuestSection.Draw(sortedQuestIds, questDetails, specialGroup)
     local objectiveColor = profile.trackerColorObjectives
     local group = SPECIAL_GROUPS[specialGroup]
     local markedHeaders = Questie.IsForever and profile.trackerShowDungeonMarker and not group
-        and TrackerUtils.UsesQuestZoneGrouping() and _GetDungeonHeaders()
+        and TrackerUtils.UsesQuestZoneGrouping() and QuestSection.GetDungeonHeaders()
 
-    local groupsWithCompletedQuests = {}
+    local groupsWithCompletedQuests, groupCounts = {}, {}
     for _, questId in ipairs(sortedQuestIds) do
         local detail = questDetails[questId]
         local quest = detail.quest
         local complete = quest:IsComplete()
-        if (complete == 1 or (complete ~= -1 and quest.isComplete)) and _IsQuestShown(questId, quest, complete) then
-            groupsWithCompletedQuests[group and group.key or detail.zoneName] = true
+        if _IsQuestShown(questId, quest, complete) then
+            local groupKey = group and group.key or detail.zoneName
+            groupCounts[groupKey] = (groupCounts[groupKey] or 0) + 1
+            if complete == 1 or (complete ~= -1 and quest.isComplete) then
+                groupsWithCompletedQuests[groupKey] = true
+            end
+            -- The sorted layout already accounts for completed quests and automatic pins.
+            if TrackerUtils.questToReveal == questId or (TrackerUtils.acceptedGroups and TrackerUtils.acceptedGroups[questId]) then
+                if TrackerUtils.questToReveal == questId then TrackerUtils.questToReveal = nil end
+                if TrackerUtils.acceptedGroups then TrackerUtils.acceptedGroups[questId] = nil end
+                if group then
+                    Questie.db.char.collapsedZones[groupKey] = nil
+                elseif TrackerUtils.IsQuestZoneCollapsed(groupKey) then
+                    TrackerUtils.SetQuestZoneCollapsed(groupKey, false, true)
+                end
+            end
         end
     end
 
@@ -152,12 +286,15 @@ function QuestSection.Draw(sortedQuestIds, questDetails, specialGroup)
                 if markedHeaders and markedHeaders[groupKey] then
                     title = profile.trackerDungeonMarkerPosition == "after" and (title .. " [D]") or ("[D] " .. title)
                 end
+                if profile.betaCounts and specialGroup ~= "completed" then title = title .. " |cffd9be75(" .. (groupCounts[groupKey] or 0) .. ")|r" end
                 local collapsedText
-                if groupsWithCompletedQuests[groupKey] then
+                if specialGroup == "completed" then
+                    collapsedText = title .. " |cffd9be75(" .. groupCounts[groupKey] .. " ready)|r |T" .. Questie.icons["complete"] .. ":0|t +"
+                elseif groupsWithCompletedQuests[groupKey] then
                     collapsedText = title .. " |T" .. Questie.icons["complete"] .. ":0|t +"
                 end
                 line, groupCollapsed = LineBuilder.AddHeader({
-                    key = groupKey, text = title, collapsedText = collapsedText, questZone = not group,
+                    key = groupKey, text = title, collapsedText = collapsedText, questZone = not group, sortable = true,
                 })
                 if not line then
                     break
@@ -207,6 +344,9 @@ function QuestSection.Draw(sortedQuestIds, questDetails, specialGroup)
                         ((isMinimizable and Questie.db.profile.collapseCompletedQuests) or Questie.db.char.collapsedQuests[quest.Id] ~= nil))
                 end
 
+                if Questie.IsForever and (profile.betaDifficulty or profile.betaDistance) then
+                    coloredQuestName = coloredQuestName .. TrackerUtils.BetaSuffix(quest)
+                end
                 line = LineBuilder.AddTitle({
                     text = coloredQuestName,
                     colored = true,
@@ -270,7 +410,7 @@ function QuestSection.Draw(sortedQuestIds, questDetails, specialGroup)
                 if (not Questie.db.char.collapsedQuests[quest.Id]) then
                     -- Add incomplete Quest Objectives
                     if complete == 0 and quest.isComplete ~= true then
-                        for _, objective in ipairs(quest.Objectives) do
+                        for index, objective in ipairs(quest.Objectives) do
                             if (not Questie.db.profile.hideCompletedQuestObjectives) or (not objective.Completed) then
                                 line = LineBuilder.AddObjective({
                                     text = TrackerData.GetObjectiveText(objective),
@@ -281,6 +421,33 @@ function QuestSection.Draw(sortedQuestIds, questDetails, specialGroup)
                                 })
                                 if (not line) then
                                     break
+                                end
+                                if Questie.IsForever and profile.betaGlow then
+                                    local progress = objective.Description
+                                    if objective.betaPrevious and objective.betaPrevious ~= progress then
+                                        if not line.betaPulse then
+                                            local glow = line.label:GetParent():CreateTexture(nil, "BACKGROUND")
+                                            glow:SetAllPoints(line.label)
+                                            glow:SetColorTexture(1, 0.77, 0.22, 0.32)
+                                            glow:Hide()
+                                            line.betaPulse = glow
+                                        end
+                                        local glow = line.betaPulse
+                                        glow:Show()
+                                        C_Timer.After(0.9, function() glow:Hide() end)
+                                    end
+                                    objective.betaPrevious = progress
+                                end
+                                local enemyNames = objective.enemyNames
+                                if Questie.IsForever and enemyNames then
+                                    if #enemyNames == 1 then
+                                        line.targetName = enemyNames[1]
+                                    elseif #enemyNames > 1 then
+                                        line = _DrawEnemySources(line, quest, objective.NativeIndex or index, enemyNames, rightInset, margins)
+                                        if not line then
+                                            break
+                                        end
+                                    end
                                 end
                             end
                         end

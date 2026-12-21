@@ -86,7 +86,7 @@ local minimapIconLocales = {
         ["zhCN"] = false,
         ["zhTW"] = false,
     },
-    ["Questie expansion: %s (%s)"] = {
+    ["DeV’s Quest Tracker expansion: %s (%s)"] = {
         ["enUS"] = true,
         ["deDE"] = false,
         ["esES"] = false,
@@ -206,7 +206,7 @@ local minimapIconLocales = {
         ["zhCN"] = false,
         ["zhTW"] = false,
     },
-    ["Provider contracts: %s to %s; Questie requires %s"] = {
+    ["Provider contracts: %s to %s; DeV’s Quest Tracker requires %s"] = {
         ["enUS"] = true,
         ["deDE"] = false,
         ["esES"] = false,
@@ -242,7 +242,7 @@ local minimapIconLocales = {
         ["zhCN"] = false,
         ["zhTW"] = false,
     },
-    ["Questie could not start: %s"] = {
+    ["DeV’s Quest Tracker could not start: %s"] = {
         ["enUS"] = true,
         ["deDE"] = false,
         ["esES"] = false,
@@ -254,7 +254,7 @@ local minimapIconLocales = {
         ["zhCN"] = false,
         ["zhTW"] = false,
     },
-    ["Update Questie and QuestieDB, then reload the UI."] = {
+    ["Update DeV’s Quest Tracker and QuestieDB, then reload the UI."] = {
         ["enUS"] = true,
         ["deDE"] = false,
         ["esES"] = false,
@@ -314,16 +314,16 @@ local minimapIconLocales = {
         ["zhCN"] = "隐藏小地图图标",
         ["zhTW"] = "隱藏小地圖按鈕",
     },
-    ["Reload Questie"] = {
+    ["Reload DeV’s Quest Tracker"] = {
         ["enUS"] = true,
-        ["deDE"] = "Questie neu laden",
-        ["esES"] = "Recargar Questie",
-        ["esMX"] = "Recargar Questie",
-        ["frFR"] = "Recharger Questie",
-        ["koKR"] = "Questie 리로드",
-        ["ptBR"] = "Recarregar Questie",
+        ["deDE"] = "DeV’s Quest Tracker neu laden",
+        ["esES"] = "Recargar DeV’s Quest Tracker",
+        ["esMX"] = "Recargar DeV’s Quest Tracker",
+        ["frFR"] = "Recharger DeV’s Quest Tracker",
+        ["koKR"] = "DeV’s Quest Tracker 리로드",
+        ["ptBR"] = "Recarregar DeV’s Quest Tracker",
         ["ruRU"] = "Перезагрузить аддон",
-        ["zhCN"] = "重新载入Questie",
+        ["zhCN"] = "重新载入DeV’s Quest Tracker",
         ["zhTW"] = "重新載入任務位置提示",
     },
     ["Available Quest"] = {
@@ -350,17 +350,17 @@ local minimapIconLocales = {
         ["zhCN"] = "低等级任务",
         ["zhTW"] = "低等級任務",
     },
-    ["Questie will open after combat ends."] = {
+    ["DeV’s Quest Tracker will open after combat ends."] = {
         ["enUS"] = true,
-        ["deDE"] = "Questie öffnet sich nach dem Kampf.",
-        ["esES"] = "Questie se abrirá cuando estés fuera de combate.",
-        ["esMX"] = "Questie se abrirá cuando estés fuera de combate.",
+        ["deDE"] = "DeV’s Quest Tracker öffnet sich nach dem Kampf.",
+        ["esES"] = "DeV’s Quest Tracker se abrirá cuando estés fuera de combate.",
+        ["esMX"] = "DeV’s Quest Tracker se abrirá cuando estés fuera de combate.",
         ["frFR"] = "La quête s'ouvrira après la fin du combat.",
         ["koKR"] = "전투 종료 후 퀘스티가 열립니다",
-        ["ptBR"] = "Questie será aberta após o término do combate.",
-        ["ruRU"] = "Questie откроется по завершении боя.",
-        ["zhCN"] = "Questie 会在战斗结束后打开",
-        ["zhTW"] = "Questie 會在戰鬥結束後開啟",
+        ["ptBR"] = "DeV’s Quest Tracker será aberta após o término do combate.",
+        ["ruRU"] = "DeV’s Quest Tracker откроется по завершении боя.",
+        ["zhCN"] = "DeV’s Quest Tracker 会在战斗结束后打开",
+        ["zhTW"] = "DeV’s Quest Tracker 會在戰鬥結束後開啟",
     },
     ["QuestieTrace started"] = {
         ["enUS"] = true,

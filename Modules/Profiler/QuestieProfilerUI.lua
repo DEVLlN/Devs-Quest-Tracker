@@ -1496,7 +1496,7 @@ local function BuildTitleBar()
 
     local title = titleBar:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     title:SetPoint("LEFT", titleBar, "LEFT", LAYOUT.edgePadding - 1, 0)
-    title:SetText("Questie Profiler")
+    title:SetText("DeV’s Quest Tracker Profiler")
 
     local closeButton = CreateFrame("Button", nil, titleBar, "UIPanelCloseButton")
     closeButton:SetSize(24, 24)
@@ -2382,7 +2382,7 @@ local function CreateIndicator()
     indicatorButton:SetScript("OnEnter", function(self)
         self.label:SetTextColor(1, 1, 1)
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        GameTooltip:AddLine("Questie profiler is running", 1, 0.82, 0)
+        GameTooltip:AddLine("DeV’s Quest Tracker profiler is running", 1, 0.82, 0)
         -- Resolved per hover so the hint always names what the click will actually do.
         if QuestieProfilerUI:IsShown() then
             GameTooltip:AddLine("Click to close the profiler window.", 0.8, 0.8, 0.8)
@@ -2535,9 +2535,9 @@ end
 ---@param enabled boolean
 local function ReportProfilerEnabled(enabled)
     if enabled then
-        Questie:Print("Questie profiler |cff40dd40enabled|r. Reload the UI to start profiling.")
+        Questie:Print("DeV’s Quest Tracker profiler |cff40dd40enabled|r. Reload the UI to start profiling.")
     else
-        Questie:Print("Questie profiler |cffdd4040disabled|r. Reload the UI to stop profiling.")
+        Questie:Print("DeV’s Quest Tracker profiler |cffdd4040disabled|r. Reload the UI to stop profiling.")
     end
 end
 

@@ -51,7 +51,9 @@ end
 ---@return string
 local function _SearchText(value)
     value = _Translate(value)
-    return value and tostring(value) or ""
+    if not value then return "" end
+    local label = tostring(value):gsub("|T.-|t", ""):gsub("|A.-|a", "")
+    return label
 end
 
 ---@param query string?
@@ -195,7 +197,7 @@ end
 ---@param rawItems table<string, table> Item definitions by key
 ---@param maxWidth number
 ---@param level number Nesting depth, starting at 1 for the canvas itself
----@param onControlCreated fun(control: QuestieOptionsControl)
+---@param onControlCreated fun(control: QuestieOptionsControl, rawItem: table)
 ---@param searchQuery string? When provided, only matching options are placed
 ---@param forceInclude boolean? Include all items when a parent title matches the search
 ---@return number height Height used by the placed controls
@@ -256,7 +258,7 @@ function QuestieOptionsLayout.Build(parentFrame, rawItems, maxWidth, level, onCo
             local control = QuestieOptionsControls.Create(parentFrame, item, controlWidth, level)
             control:SetPoint("TOPLEFT", parentFrame, "TOPLEFT", x, cursorY)
             table.insert(rowControls, control)
-            onControlCreated(control)
+            onControlCreated(control, rawItem)
 
             if item.type == "container" and item.items then
                 local contentHeight, childCount = QuestieOptionsLayout.Build(

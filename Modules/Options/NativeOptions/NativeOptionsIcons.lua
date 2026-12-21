@@ -63,8 +63,8 @@ function QuestieOptionsEngine.tabs.icons:Initialize()
                     show_icons = {
                         type = "checkbox",
                         order = 1.1,
-                        title = "Enable Icons",
-                        description = "Shows or hides the icons that Questie draws on the world map and minimap.",
+                        title = "Enable quest & town service icons",
+                        description = "Shows or hides the icons that DeV’s Quest Tracker draws on the world map and minimap.",
                         width = 0.6,
                         get = function() return Questie.db.profile.enabled end,
                         set = function(_, value)
@@ -89,7 +89,7 @@ function QuestieOptionsEngine.tabs.icons:Initialize()
                     hideMapIconsForUntrackedToggle = {
                         type = "checkbox",
                         order = 1.3,
-                        title = "Hide icons of untracked quests",
+                        title = "Tracked quests only",
                         tooltip = "Hide icons for quests that are not tracked.",
                         width = "full",
                         enabled = _IsEnabled,
@@ -581,7 +581,7 @@ function QuestieOptionsEngine.tabs.icons:Initialize()
                     globalScale = {
                         type = "slider",
                         order = 5.1,
-                        title = "Map Icons",
+                        title = "World map quest icon size",
                         tooltip = { "How large the map icons are.\n(Default: %s)", optionsDefaults.profile.globalScale },
                         width = "half",
                         min = 0.01,
@@ -598,7 +598,7 @@ function QuestieOptionsEngine.tabs.icons:Initialize()
                     globalMiniMapScale = {
                         type = "slider",
                         order = 5.2,
-                        title = "Minimap Icons",
+                        title = "Minimap quest icon size",
                         tooltip = { "How large the minimap icons are.\n(Default: %s)", optionsDefaults.profile.globalMiniMapScale },
                         width = "half",
                         min = 0.01,
@@ -615,7 +615,7 @@ function QuestieOptionsEngine.tabs.icons:Initialize()
                     globalTownsfolkScale = {
                         type = "slider",
                         order = 5.3,
-                        title = "Townsfolk Icons",
+                        title = "World map town service size",
                         tooltip = { "How large the townsfolk map icons are.\n(Default: %s)", optionsDefaults.profile.globalTownsfolkScale },
                         width = "half",
                         min = 0.01,
@@ -632,7 +632,7 @@ function QuestieOptionsEngine.tabs.icons:Initialize()
                     globalMiniMapTownsfolkScale = {
                         type = "slider",
                         order = 5.4,
-                        title = "Minimap Townsfolk Icons",
+                        title = "Minimap town service size",
                         tooltip = { "How large the townsfolk minimap icons are.\n(Default: %s)", optionsDefaults.profile.globalMiniMapTownsfolkScale },
                         width = "half",
                         min = 0.01,
@@ -1088,14 +1088,14 @@ end
 _GetIconThemes = function()
     if Expansions.Current >= Expansions.Wotlk or Questie.IsForever then
         return {
-            ["questie"] = "|T" .. Questie.icons["slay"] .. ":14|t Questie",
+            ["DeV’s Quest Tracker"] = "|T" .. Questie.icons["slay"] .. ":14|t DeV’s Quest Tracker",
             ["blizzard"] = "|TInterface/buttons/adventureguidemicrobuttonalert.blp:20:20:0:0:32:32:2:28:2:28|t Blizzard",
             ["pfquest"] = "|T" .. Questie.icons["node"] .. ":14|t pfQuest",
             ["custom"] = "|T" .. Questie.icons["object"] .. ":16|t " .. l10n("Custom"),
         }
     else
         return {
-            ["questie"] = "|T" .. Questie.icons["complete"] .. ":14|t Questie",
+            ["DeV’s Quest Tracker"] = "|T" .. Questie.icons["complete"] .. ":14|t DeV’s Quest Tracker",
             ["pfquest"] = "|T" .. Questie.icons["node"] .. ":14|t pfQuest",
             ["custom"] = "|T" .. Questie.icons["object"] .. ":16|t " .. l10n("Custom"),
         }
@@ -1105,14 +1105,14 @@ end
 _GetIconThemesSort = function()
     if Expansions.Current >= Expansions.Wotlk or Questie.IsForever then
         return {
-            "questie",
+            "DeV’s Quest Tracker",
             "blizzard",
             "pfquest",
             "custom",
         }
     else
         return {
-            "questie",
+            "DeV’s Quest Tracker",
             "pfquest",
             "custom",
         }
@@ -1150,7 +1150,7 @@ function QuestieOptionsUtils.DetermineTheme()
                 Questie.db.profile.alwaysGlowMinimap == optionsDefaults.profile.alwaysGlowMinimap and
                 Questie.db.profile.objectiveFilterDistance == optionsDefaults.profile.objectiveFilterDistance)
         then
-            Questie.db.profile.iconTheme = "questie"
+            Questie.db.profile.iconTheme = "DeV’s Quest Tracker"
         else
             Questie.db.profile.iconTheme = "custom"
         end
@@ -1159,8 +1159,11 @@ end
 
 function QuestieOptionsUtils.ExecuteTheme(info, value)
     Questie.db.profile.iconTheme = value
+    if value == "DeV’s Quest Tracker" or value == "pfquest" or value == "blizzard" then
+        Questie.db.profile.enableObjectivesHiddenOn = nil
+    end
     local currentQuestPOI = GetCVar("questPOI")
-    if value == "questie" then
+    if value == "DeV’s Quest Tracker" then
         if currentQuestPOI and currentQuestPOI ~= "0" then
             TaintWatch.Note("SetCVar questPOI", "0")
             SetCVar("questPOI", "0")

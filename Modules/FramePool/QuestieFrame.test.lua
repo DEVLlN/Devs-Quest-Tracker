@@ -44,6 +44,8 @@ describe("QuestieFrame", function()
 
         QuestieMap = QuestieLoader:ImportModule("QuestieMap")
         QuestieMap.utils = {IsExplored = function() return true end}
+        dofile("Modules/Options/QuestieOptionsDefaults.lua")
+        dofile("Modules/Map/QuestieMapUtils.lua")
 
         QuestieQuest = QuestieLoader:ImportModule("QuestieQuest")
         QuestieQuest.ShouldShowQuestNotes = function() return true end
@@ -62,6 +64,139 @@ describe("QuestieFrame", function()
                 Id = 123,
             }
         }
+    end)
+
+    it("fades a trainer arrow with its minimap texture", function()
+        local arrow = {SetAlpha = spy.new(function() end)}
+        local texture = {OLDSetVertexColor = function() end, serviceArrow = arrow}
+        QuestieFrame.private.SetVertexColor(texture, 1, 1, 1, 0)
+        assert.spy(arrow.SetAlpha).was.called_with(arrow, 0)
+    end)
+
+    it("filters actual offer and objective pins per surface without hiding turn-ins", function()
+        local pin = QuestieFrameInstance
+        local profile = Questie.db.profile
+        for _, surface in ipairs({"mini","world"}) do
+            profile.showAvailableQuestsHiddenOn=surface
+            profile.enableObjectivesHiddenOn=surface
+            for _, mini in ipairs({true,false}) do
+                pin.miniMapIcon=mini
+                for _, kind in ipairs({"available","monster","item","object","event","talk","interact"}) do
+                    pin.data.Type=kind
+                    assert.equal((surface=="mini")==mini,QuestieFrame.private.ShouldBeHidden(pin))
+                end
+                pin.data.Type="complete"
+                assert.is_false(QuestieFrame.private.ShouldBeHidden(pin))
+            end
+        end
+    end)
+
+    it("uses the shared badge on quest world pins and keeps the minimap scale", function()
+        local glyph, restored
+        local addon = {MapStitch={Look=function(region,look) glyph=look end}}
+        assert(loadfile("BetterMap/Map/QuestPinStyle.lua"))("DevsQuestTracker", addon)
+        local style = addon.QuestPinStyle
+        local applied
+        style.ApplyQuestie = function(pin, shown) applied = shown and pin or nil end
+        style.UpdateOffer = spy.new(function() end)
+        assert(loadfile("Modules/FramePool/QuestieFrame.lua"))("DevsQuestTracker", addon)
+        Questie.db.profile.globalScale = 1.2
+        Questie.db.profile.globalMiniMapScale = 1
+        local frame = {
+            data = {Type = "available", IconScale = 1.2, GetIconScale = function() return 1.2 end},
+            texture = {SetTexture = function(_,value) glyph=value end, SetVertexColor = function() end,
+                SetTexCoord = function(_,...) restored={...} end},
+            overlayTexture = {Hide = function() end, SetTexture = function() end},
+            SetSize = spy.new(function() end),
+            SetAlpha = function() end,
+        }
+        local update = QuestieLoader:ImportModule("QuestieFrame").private.UpdateTexture
+        update(frame, "quest icon")
+        assert.are.equal(frame, applied)
+        assert.spy(frame.SetSize).was.called_with(frame, 54, 54)
+
+        frame.data.Type = "complete"
+        update(frame, "turn-in icon")
+        assert.equal(style.complete, glyph)
+        assert.equal("UI-QuestIcon-TurnIn-Normal", glyph.atlas)
+        assert.spy(frame.SetSize).was.called_with(frame, 54, 54)
+
+        frame.miniMapIcon = true
+        update(frame, "quest icon")
+        assert.equal("quest icon", glyph)
+        assert.same({0,1,0,1}, restored)
+        assert.are.equal(frame, applied)
+        frame.data.Type = "monster"
+        update(frame, "objective")
+        assert.is_nil(applied)
+        assert.spy(frame.SetSize).was.called_with(frame, 19.2, 19.2)
+    end)
+
+    it("keeps all five available quest colors on both maps without loot symbols", function()
+        local addon={GetModule=function() return {db={questOfferTypes=false}} end}
+        assert(loadfile("BetterMap/Map/QuestPinStyle.lua"))("DevsQuestTracker",addon)
+        assert(loadfile("Modules/FramePool/QuestieFrame.lua"))("DevsQuestTracker",addon)
+        local impl=QuestieLoader:ImportModule("QuestieFrame").private
+        local old=Questie.usedIcons
+        Questie.usedIcons={[6]="yellow",[7]="gray",[10]="blue",[13]="green",[15]="red"}
+        local function noop() end
+        local function region()
+            return {SetTexture=function(t,v)t.file=v end, SetAllPoints=noop, SetSize=noop, SetPoint=noop,
+                ClearAllPoints=noop, Show=function(t)t.shown=true end, SetShown=function(t,v)t.shown=v end,
+                Hide=noop, SetVertexColor=function(t,r,g,b,a)t.color={r,g,b,a}end, SetAlpha=noop}
+        end
+        addon.MapStitch={Look=noop}
+        local pin={texture=region(),overlayTexture=region(),CreateTexture=region,HookScript=noop,
+            GetSize=function()return 18,18 end,SetAlpha=noop,SetSize=noop,
+            data={Type="available",IconScale=1,IconColor={1,0,0}}}
+        Questie.db.profile.questMinimapObjectiveColors=true
+        Questie.db.profile.questObjectiveColors=true
+        for id,texture in pairs(Questie.usedIcons) do
+            pin.data.Icon=id
+            for _,mini in ipairs({false,true}) do
+                pin.miniMapIcon=mini
+                impl.UpdateTexture(pin,"yellow")
+                assert.equal(texture,pin.texture.file)
+                assert.same({1,1,1,mini and 0 or 1},pin.texture.color)
+                assert.is_true(pin.texture.shown)
+            end
+        end
+        Questie.usedIcons=old
+    end)
+
+    it("fades a minimap badge with its glyph and clears it on reuse", function()
+        local addon = {MapStitch = {Look = function(region, look) region.look = look end}}
+        assert(loadfile("BetterMap/Map/QuestPinStyle.lua"))("DevsQuestTracker", addon)
+        assert(loadfile("Modules/FramePool/QuestieFrame.lua"))("DevsQuestTracker", addon)
+        local impl = QuestieLoader:ImportModule("QuestieFrame").private
+        local function noop() end
+        local function region()
+            return {SetAllPoints=noop, SetSize=noop, SetPoint=noop, ClearAllPoints=noop,
+                SetTexture=noop, Show=noop, Hide=noop, OLDSetVertexColor=noop, SetVertexColor=impl.SetVertexColor,
+                SetAlpha=function(t,a) t.alpha=a end, SetShown=function(t,v) t.shown=v end}
+        end
+        local pin = {texture=region(), overlayTexture=region(), CreateTexture=region,
+            SetSize=noop, SetAlpha=noop, GetSize=function() return 18,18 end, HookScript=noop,
+            miniMapIcon=true, data={Type="complete", IconScale=1}}
+        impl.UpdateTexture(pin,"turn-in")
+        assert.is_true(pin.questBadge.shown)
+        assert.equal(addon.QuestPinStyle.badge,pin.questBadge.look)
+        assert.equal(0,pin.questBadge.alpha)
+        pin.texture:SetVertexColor(1,1,1,0.45)
+        assert.equal(0.45,pin.questBadge.alpha)
+        pin.data.Type="monster"
+        impl.UpdateTexture(pin,"objective")
+        assert.is_false(pin.questBadge.shown)
+        assert.is_nil(pin.texture.minimapBadge)
+        assert.equal(1,pin.questBadge.alpha)
+        pin.data.Type, pin.data.StarterType = "available", "Object"
+        impl.UpdateTexture(pin,"offer")
+        pin.texture:SetVertexColor(1,1,1,0.25)
+        assert.equal(0.25,pin.overlayTexture.alpha)
+        pin.data.StarterType = nil
+        impl.UpdateTexture(pin,"objective")
+        assert.equal(1,pin.overlayTexture.alpha)
+        assert.is_nil(pin.texture.minimapOverlay)
     end)
 
     it("passes the clicked quest name and ID to the hide confirmation", function()
@@ -121,6 +256,34 @@ describe("QuestieFrame", function()
         assert.spy(WorldMapFrame.SetMapID).was_not.called()
         QuestieCompat.OpenWorldMap = originalOpenWorldMap
         _G.WorldMapFrame, _G.IsModifierKeyDown, _G.IsControlKeyDown = originalWorldMapFrame, originalIsModifierKeyDown, originalIsControlKeyDown
+    end)
+
+    it("sends plain world map clicks to the shared handler even when the zone is already open", function()
+        local focusedTypes = {}
+        local function focus(pin) focusedTypes[#focusedTypes + 1] = pin.data.Type end
+        local world = {IsShown = function() return true end, GetMapID = function() return 1 end}
+        local run = setfenv(assert(loadfile("Modules/FramePool/QuestieFrame.lua")), setmetatable({
+            WorldMapFrame = world,
+            IsModifierKeyDown = function() return false end,
+            IsControlKeyDown = function() return false end,
+            IsShiftKeyDown = function() return false end,
+            ChatEdit_GetActiveWindow = function() end,
+        }, {__index = _G}))
+        run("DevsQuestTracker", {MapIcons = {ActivateQuestie = focus}})
+        local click = QuestieLoader:ImportModule("QuestieFrame").private.OnClick
+        local pin = {UiMapID = 1, x = 30, y = 55, data = {Id = 123, Type = "monster", QuestData = {}}}
+
+        click(pin, "LeftButton")
+        pin.data.Type = "complete"
+        click(pin, "LeftButton")
+        pin.data.Type = "available"
+        click(pin, "LeftButton")
+        pin.data.Type = "complete"
+        click(pin, "RightButton")
+        pin.miniMapIcon = true
+        click(pin, "LeftButton")
+
+        assert.are.same({"monster", "complete", "available"}, focusedTypes)
     end)
 
     describe("EnsureRightClickPassThrough", function()
@@ -273,7 +436,9 @@ describe("QuestieFrame", function()
             QuestieWaypoints.OwnerChanged = spy.new(function() end)
         end)
 
-        it("should redraw the icon's paths when it is fake hidden or shown", function()
+        it("should refresh the icon's paths and starter grouping when it is fake hidden or shown", function()
+            local HBDPins = QuestieLoader:ImportModule("HBDPins")
+            HBDPins.QueueStarterRefresh = spy.new(function() end)
             local shown = true
             QuestieFrameInstance.IsShown = function() return shown end
             QuestieFrameInstance.Hide = function() shown = false end
@@ -281,10 +446,12 @@ describe("QuestieFrame", function()
 
             QuestieFrame.private.FakeHide(QuestieFrameInstance)
             assert.spy(QuestieWaypoints.OwnerChanged).was.called_with(QuestieFrameInstance)
+            assert.spy(HBDPins.QueueStarterRefresh).was.called_with(QuestieFrameInstance)
             assert.is_true(QuestieFrameInstance.hidden)
 
             QuestieFrame.private.FakeShow(QuestieFrameInstance)
             assert.spy(QuestieWaypoints.OwnerChanged).was.called(2)
+            assert.spy(HBDPins.QueueStarterRefresh).was.called(2)
             assert.is_false(QuestieFrameInstance.hidden)
         end)
 
@@ -301,7 +468,13 @@ describe("QuestieFrame", function()
                 overlayTexture = Region(), SetScript = function() end, GetName = function() return "QuestieFrame1" end,
                 Hide = function() end}
 
+            icon.ReleaseServiceFloor = spy.new(function() end)
+            icon.insetInventoryArt = true
+            icon.texture.SetTexCoord = spy.new(function() end)
             QuestieFrame.private.Unload(icon)
+            assert.spy(icon.texture.SetTexCoord).was.called_with(icon.texture,0,1,0,1)
+            assert.is_nil(icon.insetInventoryArt)
+            assert.spy(icon.ReleaseServiceFloor).was.called(1)
 
             -- Spies copy their arguments, and Unload clears the icon afterwards; compare the reference.
             assert.spy(QuestieWaypoints.RemoveOwner).was.called(1)
@@ -387,6 +560,19 @@ describe("QuestieFrame", function()
             assert.is_true(result)
         end)
 
+        it("filters minimap turn-ins independently of world turn-ins", function()
+            local pin = QuestieFrameInstance
+            pin.miniMapIcon = true
+            pin.data.Type = "complete"
+            Questie.db.profile.enableTurnins = false
+            assert.is_false(QuestieFrame.private.ShouldBeHidden(pin))
+            Questie.db.profile.enableMinimapTurnins = false
+            assert.is_true(QuestieFrame.private.ShouldBeHidden(pin))
+            Questie.db.profile.enableTurnins = true
+            pin.miniMapIcon = false
+            assert.is_false(QuestieFrame.private.ShouldBeHidden(pin))
+        end)
+
         it("should return true when icon type is monster and objective icons are disabled", function()
             Questie.db.profile.enableObjectives = false
             QuestieFrameInstance.data.Type = "monster"
@@ -421,6 +607,18 @@ describe("QuestieFrame", function()
             local result = QuestieFrame.private.ShouldBeHidden(QuestieFrameInstance)
 
             assert.is_true(result)
+        end)
+
+        it("keeps the same quest icon type independent between the two maps", function()
+            QuestieFrameInstance.data.Icon = 6
+            Questie.db.profile.questMapVisibility = {[6] = false}
+
+            assert.is_true(QuestieFrame.private.ShouldBeHidden(QuestieFrameInstance))
+            QuestieFrameInstance.miniMapIcon = true
+            assert.is_false(QuestieFrame.private.ShouldBeHidden(QuestieFrameInstance))
+
+            Questie.db.profile.questMinimapVisibility = {[6] = false}
+            assert.is_true(QuestieFrame.private.ShouldBeHidden(QuestieFrameInstance))
         end)
 
         it("should return true when frame coords are unexplored and unexplored icons should be hidden", function()

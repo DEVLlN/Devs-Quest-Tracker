@@ -127,7 +127,39 @@ describe("TrackerUtils", function()
             QuestieWaypoints.SetSolo = originalSetSolo
         end)
 
-        it("should hide townsfolk icons only while the flash runs", function()
+        it("folds the previous zone unless the player opened it manually", function()
+        local previousZone, previousEnum = _G.GetRealZoneText, _G.Enum
+        local zone = "Elwynn Forest"
+        _G.GetRealZoneText = function() return zone end
+        _G.Enum = {UIMapType = {Continent = 2}}
+        _G.C_Map = {
+            GetBestMapForUnit = function() return 1 end,
+            GetMapInfo = function() return {mapType = 3, name = zone} end,
+        }
+        Questie.db.profile.trackerSortObjectives = "byZone"
+        Questie.db.profile.trackerAutoOpenCurrentZone = true
+        TrackerUtils.RefreshAutoQuestZone()
+        assert.is_false(TrackerUtils.IsQuestZoneCollapsed("Elwynn Forest"))
+        assert.is_true(TrackerUtils.IsQuestZoneCollapsed("Westfall"))
+
+        TrackerUtils.SetQuestZoneCollapsed("Westfall", false, true)
+        zone = "Dun Morogh"
+        TrackerUtils.RefreshAutoQuestZone()
+        assert.is_true(TrackerUtils.IsQuestZoneCollapsed("Elwynn Forest"))
+        assert.is_false(TrackerUtils.IsQuestZoneCollapsed("Dun Morogh"))
+        assert.is_false(TrackerUtils.IsQuestZoneCollapsed("Westfall"))
+
+        TrackerUtils.SetQuestZoneCollapsed("Westfall", true, true)
+        zone = "Westfall"
+        TrackerUtils.RefreshAutoQuestZone()
+        assert.is_false(TrackerUtils.IsQuestZoneCollapsed("Westfall"))
+        Questie.db.profile.trackerAutoOpenCurrentZone = false
+        TrackerUtils.RefreshAutoQuestZone()
+        assert.is_false(TrackerUtils.IsQuestZoneCollapsed("Elwynn Forest"))
+        _G.GetRealZoneText, _G.Enum = previousZone, previousEnum
+    end)
+
+    it("should hide townsfolk icons only while the flash runs", function()
             local townsfolkIcon = CreateFrame("Button")
             townsfolkIcon:Show()
             townsfolkIcon.IsShown = function(self) return self:IsVisible() end
@@ -402,7 +434,7 @@ describe("TrackerUtils", function()
         local globalNames = {
             "QuestLogFrame", "QuestLogExFrame", "ClassicQuestLog", "QuestLogEx", "QuestLogListScrollFrame",
             "QuestLogListScrollFrameScrollBar", "QuestMapFrame_OpenToQuestDetails", "ShowUIPanel", "InCombatLockdown",
-            "InputUtil", "C_QuestLog", "QuestUtil",
+            "InputUtil",
         }
 
         before_each(function()
@@ -482,94 +514,28 @@ describe("TrackerUtils", function()
             assert.spy(printMock).was.called(1)
         end)
 
-        it("should select the quest and open its map on Forever without the gamepad UI", function()
+        it("opens Forever's embedded quest details even with a standalone quest log present", function()
             Questie.IsForever = true
             _G.InputUtil = {IsGamepadUIEnabled = function() return false end}
-            _G.C_QuestLog = {SetSelectedQuest = spy.new(function() end)}
-            local compat = QuestieLoader:ImportModule("QuestieCompat")
-            local mapStub = stub(compat, "GetQuestUiMapID", function() return 1429 end)
-            local openStub = stub(compat, "OpenWorldMap")
-            dofile("Modules/Tracker/TrackerUtils.lua")
 
             TrackerUtils:ShowQuestLog({Id = 783})
 
-            assert.spy(_G.C_QuestLog.SetSelectedQuest).was.called_with(783)
-            assert.stub(openStub).was.called_with(1429)
-            assert.spy(_G.QuestMapFrame_OpenToQuestDetails).was.not_called()
+            assert.spy(_G.QuestMapFrame_OpenToQuestDetails).was.called_with(783)
+            assert.spy(ShowUIPanel).was.not_called()
+            assert.spy(selectMock).was.not_called()
             assert.spy(printMock).was.not_called()
-            mapStub:revert()
-            openStub:revert()
         end)
 
-        it("should select the quest without opening the map on Forever when Blizzard knows no map for it", function()
-            Questie.IsForever = true
-            _G.InputUtil = {IsGamepadUIEnabled = function() return false end}
-            _G.C_QuestLog = {SetSelectedQuest = spy.new(function() end)}
-            _G.QuestUtil = {OpenQuestDetails = spy.new(function() end)}
-            local compat = QuestieLoader:ImportModule("QuestieCompat")
-            local mapStub = stub(compat, "GetQuestUiMapID", function() return nil end)
-            local openStub = stub(compat, "OpenWorldMap")
-            dofile("Modules/Tracker/TrackerUtils.lua")
-
-            TrackerUtils:ShowQuestLog({Id = 783})
-
-            assert.spy(_G.C_QuestLog.SetSelectedQuest).was.called_with(783)
-            assert.stub(openStub).was.not_called()
-            mapStub:revert()
-            openStub:revert()
-        end)
-
-        it("should open the quest details on Forever when Blizzard knows no map for the quest", function()
-            Questie.IsForever = true
-            _G.InputUtil = {IsGamepadUIEnabled = function() return false end}
-            _G.C_QuestLog = {SetSelectedQuest = spy.new(function() end)}
-            _G.QuestUtil = {OpenQuestDetails = spy.new(function() end)}
-            local compat = QuestieLoader:ImportModule("QuestieCompat")
-            local mapStub = stub(compat, "GetQuestUiMapID", function() return nil end)
-            local openStub = stub(compat, "OpenWorldMap")
-            dofile("Modules/Tracker/TrackerUtils.lua")
-
-            TrackerUtils:ShowQuestLog({Id = 4974})
-
-            assert.spy(_G.QuestUtil.OpenQuestDetails).was.called_with(4974)
-            assert.stub(openStub).was.not_called()
-            mapStub:revert()
-            openStub:revert()
-        end)
-
-        it("should not open the quest details on Forever when Blizzard knows a map for the quest", function()
-            Questie.IsForever = true
-            _G.InputUtil = {IsGamepadUIEnabled = function() return false end}
-            _G.C_QuestLog = {SetSelectedQuest = spy.new(function() end)}
-            _G.QuestUtil = {OpenQuestDetails = spy.new(function() end)}
-            local compat = QuestieLoader:ImportModule("QuestieCompat")
-            local mapStub = stub(compat, "GetQuestUiMapID", function() return 1429 end)
-            local openStub = stub(compat, "OpenWorldMap")
-            dofile("Modules/Tracker/TrackerUtils.lua")
-
-            TrackerUtils:ShowQuestLog({Id = 783})
-
-            assert.stub(openStub).was.called_with(1429)
-            assert.spy(_G.QuestUtil.OpenQuestDetails).was.not_called()
-            mapStub:revert()
-            openStub:revert()
-        end)
-
-        it("should not select a quest or open the map on Forever in combat", function()
+        it("blocks the embedded quest details on Forever during combat lockdown", function()
             Questie.IsForever = true
             _G.InputUtil = {IsGamepadUIEnabled = function() return false end}
             _G.InCombatLockdown = function() return true end
-            _G.C_QuestLog = {SetSelectedQuest = spy.new(function() end)}
-            local compat = QuestieLoader:ImportModule("QuestieCompat")
-            local openStub = stub(compat, "OpenWorldMap")
-            dofile("Modules/Tracker/TrackerUtils.lua")
 
             TrackerUtils:ShowQuestLog({Id = 783})
 
-            assert.spy(_G.C_QuestLog.SetSelectedQuest).was.not_called()
-            assert.stub(openStub).was.not_called()
+            assert.spy(_G.QuestMapFrame_OpenToQuestDetails).was.not_called()
+            assert.spy(ShowUIPanel).was.not_called()
             assert.spy(printMock).was.called(1)
-            openStub:revert()
         end)
 
         it("ignores the gamepad UI on other flavors", function()
@@ -2184,4 +2150,26 @@ describe("TrackerUtils", function()
             assert.are_same({3, 2, 1}, sortedIds)
         end)
     end)
+    it("separates alternative prerequisites, mandatory quests and cycles", function()
+        local db = QuestieLoader:ImportModule("QuestieDB")
+        local old = db.QueryQuestSingle
+        local data = {
+            [81]={preQuestSingle={82,83},preQuestGroup={-84},nextQuestInChain=85},
+            [85]={breadcrumbForQuestId=86}, [86]={nextQuestInChain=81},
+        }
+        db.QueryQuestSingle = function(id, key)
+            if key == "name" then return "Test "..id end
+            return (data[id] or {})[key]
+        end
+        local rows = TrackerUtils.ChainRows(81)
+        local alone = TrackerUtils.ChainRows(87)
+        db.QueryQuestSingle = old
+        assert.equal(6, #rows)
+        assert.equal("Requires any", rows[2].label)
+        assert.equal(84, rows[3].id)
+        assert.is_true(rows[4].current)
+        assert.equal("Leads to", rows[6].label)
+        assert.equal(1, #alone)
+    end)
+
 end)

@@ -99,6 +99,15 @@ describe("MapIconTooltip objective wording", function()
         _G.Minimap, _G.GetCVar = savedGlobals.Minimap, savedGlobals.GetCVar
     end)
 
+    it("adds a pin's floor to the tooltip without altering its shared title", function()
+        local manual = {Title = "Pand", Body = {}}
+        icon.data = {Id = 2798, Type = "manual", ManualTooltipData = manual}
+        icon.serviceFloorHint = "Above you  -  Spirit Rise"
+        MapIconTooltip.Show(icon)
+        assert.equal(manual, GameTooltip.manualOrder["Pand|n|cffffd980Above you  -  Spirit Rise|r"])
+        assert.equal("Pand", manual.Title)
+    end)
+
     local function RenderObjectiveLines()
         MapIconTooltip.Show(icon)
         local lines = {}
@@ -452,7 +461,8 @@ describe("MapIconTooltip objective wording", function()
             _G.GetCVar = function() return "0" end
             icon.miniMapIcon = true
             -- HereBeDragons shows neither icon: both are out of range. The second is faded out, elsewhere.
-            pins.activeMinimapPins = {}
+            -- A nearby flight master has its own tooltip and no quest data.
+            pins.activeMinimapPins = {[{flightMasterMini = true}] = {}}
             local secondQuest = {
                 x = 90, y = 10, AreaID = 2, miniMapIcon = true,
                 texture = {a = 0, GetVertexColor = function() return 1, 1, 1, 0 end},

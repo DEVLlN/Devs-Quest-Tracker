@@ -4,6 +4,7 @@ local TaintWatch = QuestieLoader:ImportModule("TaintWatch")
 local QuestieCompat = QuestieLoader:ImportModule("QuestieCompat")
 
 ---@class TrackerUtils
+---@field questToReveal QuestId? Focus to reveal on the next quest layout.
 local TrackerUtils = QuestieLoader:ImportModule("TrackerUtils")
 -------------------------
 --Import QuestieTracker modules.
@@ -16,6 +17,7 @@ local Sorter = QuestieLoader:ImportModule("Sorter")
 local QuestAcceptOrder = QuestieLoader:ImportModule("QuestAcceptOrder")
 ---@type TrackerLinePool
 local TrackerLinePool = QuestieLoader:ImportModule("TrackerLinePool")
+TrackerUtils.trackerLines = TrackerLinePool
 ---@type QuestFocusButton
 local QuestFocusButton = QuestieLoader:ImportModule("QuestFocusButton")
 ---@type TrackerItemButton
@@ -83,35 +85,14 @@ local _QuestLogScrollBar = (QuestLogListScrollFrame and QuestLogListScrollFrame.
 function TrackerUtils:ShowQuestLog(quest)
     -- Opening it from addon code taints Forever's gamepad bindings, which leads to a crash
     if Questie.IsForever and InputUtil and InputUtil.IsGamepadUIEnabled() then
-        Questie:Print(l10n("Opening the quest log from Questie is disabled in controller mode. Open it with your controller instead."))
+        Questie:Print(l10n("Opening the quest log from DeV’s Quest Tracker is disabled in controller mode. Open it with your controller instead."))
         return
     end
 
-    -- Forever: QuestMapFrame_OpenToQuestDetails changes the world map from addon code, which leaves the map's state
-    -- tainted for the session. Later map navigation in combat then gets Blizzard's pins blocked
-    -- (SetPassThroughButtons, SetPropagateMouseClicks). Selecting the quest and opening its map through the client
-    -- keeps Blizzard's own code in charge of the map.
-    if Questie.IsForever then
-        if InCombatLockdown() then
-            Questie:Print(l10n("Can't open Quest Log while in combat. Open it manually."))
-            return
-        end
-        TaintWatch.Note("C_QuestLog.SetSelectedQuest", quest.Id)
-        C_QuestLog.SetSelectedQuest(quest.Id)
-        local uiMapId = QuestieCompat.GetQuestUiMapID(quest.Id)
-        if uiMapId then
-            QuestieCompat.OpenWorldMap(uiMapId)
-        else
-            -- Checked in the Forever UI source: QuestUtil.OpenQuestDetails opens QuestLogPopupDetailFrame without touching WorldMapFrame
-            TaintWatch.Note("QuestUtil.OpenQuestDetails", quest.Id)
-            QuestUtil.OpenQuestDetails(quest.Id)
-        end
-        return
-    end
-
-    -- Classic can expose both interfaces; preserve its standalone log and addon replacements.
+    -- Forever's Blizzard quest log opens the embedded details by quest ID.
+    -- Classic can expose both interfaces, so preserve its standalone log and addon replacements.
     local questFrame = QuestLogExFrame or ClassicQuestLog or QuestLogFrame
-    if QuestMapFrame_OpenToQuestDetails and not questFrame then
+    if Questie.IsForever or (QuestMapFrame_OpenToQuestDetails and not questFrame) then
         -- The modern quest log owns selection and scrolling, and takes a quest ID rather than a log index.
         if not InCombatLockdown() then
             TaintWatch.Note("QuestMapFrame_OpenToQuestDetails", quest.Id)
@@ -164,7 +145,7 @@ function TrackerUtils:SetTomTomTarget(title, zone, x, y)
             TomTom:RemoveWaypoint(Questie.db.char._tom_waypoint)
         end
         local uiMapId = ZoneDB:GetUiMapIdByAreaId(zone)
-        Questie.db.char._tom_waypoint = TomTom:AddWaypoint(uiMapId, x / 100, y / 100, {title = title, crazy = true, from = "Questie"})
+        Questie.db.char._tom_waypoint = TomTom:AddWaypoint(uiMapId, x / 100, y / 100, {title = title, crazy = true, from = "DevsQuestTracker"})
     end
 end
 
@@ -605,6 +586,7 @@ local function _ClearSuperTrackedQuest(questId)
 end
 
 function TrackerUtils:UnFocus()
+    TrackerUtils.questToReveal = nil
     -- reset HideIcons to match savedvariable state
     if (not Questie.db.char.TrackerFocus) then
         return
@@ -635,14 +617,285 @@ end
 ---@param questId number Quest ID number
 ---@param expectedQuest Quest? Original quest captured by a menu.
 ---@return boolean
+function TrackerUtils.WatchTurnIns(ids, mode)
+    local need = (#ids > 1 or Questie.db.profile.betaDistance) and mode ~= "byProximity" and mode ~= "byProximityReversed"
+        and mode ~= "byZonePlayerProximity" and mode ~= "byZonePlayerProximityReversed"
+    if not need then
+        if TrackerUtils.turnInTimer then TrackerUtils.turnInTimer:Cancel() TrackerUtils.turnInTimer = nil end
+        return
+    end
+    if TrackerUtils.turnInTimer then return end
+    local prevX, prevY, prevMap
+    TrackerUtils.turnInTimer = C_Timer.NewTicker(5, function()
+        if not Questie.db.profile.trackerEnabled or InCombatLockdown() then return end
+        local pos, map = QuestieCoords.GetPlayerMapPosition()
+        if not pos or not pos.x then return end
+        if prevMap ~= map or not prevX or math.abs(prevX-pos.x)+math.abs(prevY-pos.y) > 0.001 then
+            prevX, prevY, prevMap = pos.x, pos.y, map
+            QuestieTracker:Update()
+        end
+    end)
+end
+
+function TrackerUtils.SortTurnIns(ids, details)
+    local distances, rank = {}, {}
+    for i, id in ipairs(ids) do
+        local q = details[id].quest
+        local d
+        if q.Finisher then
+            d = select(4, DistanceUtils.GetNearestSpawnForQuest(q))
+        end
+        rank[id], distances[id] = i, d or math.huge
+    end
+    table.sort(ids, function(a, b)
+        if distances[a] == distances[b] then return rank[a] < rank[b] end
+        return distances[a] < distances[b]
+    end)
+end
+
+function TrackerUtils.AcceptAndReveal(id)
+    local char = Questie.db.char
+    local current = QuestieCompat.GetSuperTrackedQuestID()
+    local free = not char.TrackerFocus and (not current or current == 0 or current == id)
+    TrackerUtils.acceptedGroups = TrackerUtils.acceptedGroups or {}
+    TrackerUtils.openLogGroups = TrackerUtils.openLogGroups or {}
+    TrackerUtils.acceptedGroups[id], TrackerUtils.openLogGroups[id] = true, true
+    char.collapsedQuests[id] = nil
+    if char.betaSnooze then char.betaSnooze[id] = nil end
+    local function apply()
+        if not C_QuestLog.IsOnQuest(id) then
+            TrackerUtils.acceptedGroups[id], TrackerUtils.openLogGroups[id] = nil, nil
+            return
+        end
+        local quest = TrackerData.RefreshQuest(id)
+        if quest and quest.zoneName and TrackerUtils.UsesQuestZoneGrouping() then
+            TrackerUtils.SetQuestZoneCollapsed(quest.zoneName, false)
+        end
+        local tracked = QuestieCompat.GetSuperTrackedQuestID()
+        if free and not char.TrackerFocus and (not tracked or tracked == 0 or tracked == id) then
+            if TrackerUtils:FocusQuest(id) then
+                QuestieLoader:ImportModule("QuestieQuest").ToggleQuestNotes(false)
+            else
+                -- A native quest can be focused even when the database has no location.
+                char.TrackerFocus = id
+                if tracked ~= id then QuestieCompat.SetSuperTrackedQuestID(id) end
+            end
+            local api = _G.ShortestPathForever and _G.ShortestPathForever.API
+            if quest and api and api.Navigate and (not api.Active or not api.Active())
+                and QuestieCompat.GetSuperTrackedQuestID() == id then
+                local location, area = DistanceUtils.GetNearestSpawnForQuest(quest)
+                local mapID = area and ZoneDB:GetUiMapIdByAreaId(area)
+                if location and mapID and location[1] and location[2] and location[1] >= 0 and location[1] <= 100
+                    and location[2] >= 0 and location[2] <= 100 then
+                    pcall(api.Navigate, "DevsQuestTracker", mapID, location[1] / 100, location[2] / 100, quest.name)
+                end
+            end
+        end
+        QuestieTracker:Update()
+    end
+    C_Timer.After(0, function() QuestieCombatQueue:Queue(apply) end)
+end
+
+-- Tracker extras are opt-in and never change the default title layout.
+function TrackerUtils.BetaSuffix(quest)
+    local p = Questie.db.profile
+    local extra = ""
+    if p.betaDifficulty and C_QuestLog.GetQuestTagInfo then
+        local tag = C_QuestLog.GetQuestTagInfo(quest.Id)
+        if tag and tag.tagName then extra = " |cffffbf65[" .. tag.tagName .. "]|r" end
+    end
+    if not p.betaDistance then return extra end
+    local pt, area, _, yards = DistanceUtils.GetNearestSpawnForQuest(quest)
+    if not pt or not area or not yards or yards >= 500000 then return extra end
+    local mapID = ZoneDB:GetUiMapIdByAreaId(area)
+    local hbd = QuestieLoader:ImportModule("HBD")
+    local px, py, instance = hbd:GetPlayerWorldPosition()
+    if not px or not mapID then return extra end
+    local tx, ty, other = hbd:GetWorldCoordinatesFromZone(pt[1]/100, pt[2]/100, mapID)
+    if not tx or instance ~= other then return extra end
+    local angle = math.atan2(ty-py,tx-px)
+    local direction = ({"N","NW","W","SW","S","SE","E","NE"})[1 + math.floor(angle*4/math.pi+0.5)%8]
+    return extra .. (" |cffccb888%d yd %s|r"):format(math.floor(yards+0.5), direction)
+end
+
+---@type QuestieCorrections
+local chainCorrections = QuestieLoader:ImportModule("QuestieCorrections")
+
+-- Walk the recorded links only. An OR branch must never read like a sequence.
+function TrackerUtils.ChainRows(id)
+    local rows, seen = {}, {}
+    local query = QuestieDB.QueryQuestSingle
+    local hidden = chainCorrections.hiddenQuests or {}
+    local function add(n, label, current)
+        if type(n) ~= "number" or n <= 0 or seen[n] or (not current and hidden[n]) then return false end
+        seen[n] = true
+        local name = query(n, "name")
+        if not name and C_QuestLog and C_QuestLog.GetTitleForQuestID then name = C_QuestLog.GetTitleForQuestID(n) end
+        rows[#rows+1] = {id=n, label=label, name=name or ("Quest "..n), current=current}
+        return true
+    end
+    local function previous(key, label)
+        local ids = query(id, key)
+        if type(ids) ~= "table" then return end
+        for _, n in ipairs(ids) do
+            if type(n) == "number" and math.abs(n) ~= id then add(math.abs(n), label) end
+        end
+    end
+    previous("preQuestSingle", "Requires any")
+    previous("preQuestGroup", "Requires all")
+    add(id, "Selected", true)
+    for i=1,64 do
+        local n = query(id, "nextQuestInChain")
+        local breadcrumb = not n or n == 0
+        if breadcrumb then n = query(id, "breadcrumbForQuestId") end
+        if not add(n, breadcrumb and "Leads to" or ("Next "..i)) then break end
+        id = n
+    end
+    return rows
+end
+
+local chainFrame
+local function _ChainWindow()
+    local f = CreateFrame("Frame", "DevsTrackerQuestChain", UIParent, "BackdropTemplate")
+    f:SetSize(454, 356)
+    f:SetPoint("CENTER")
+    f:SetFrameStrata("FULLSCREEN_DIALOG")
+    f:SetClampedToScreen(true)
+    f:EnableMouse(true)
+    f:SetMovable(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", f.StopMovingOrSizing)
+    f:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8X8", edgeFile="Interface\\Tooltips\\UI-Tooltip-Border", edgeSize=13})
+    f:SetBackdropColor(0.035, 0.041, 0.052, 0.98)
+    f:SetBackdropBorderColor(0.82, 0.64, 0.32, 1)
+    local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+    close:SetPoint("TOPRIGHT", -3, -3)
+    close:SetScript("OnClick", function() f:Hide() end)
+    table.insert(UISpecialFrames, f:GetName())
+    local title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+    title:SetPoint("TOPLEFT", 18, -16)
+    title:SetText("Quest chain")
+    local scroll = CreateFrame("ScrollFrame", nil, f, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", 16, -49)
+    scroll:SetPoint("BOTTOMRIGHT", -36, 49)
+    local list = CreateFrame("Frame", nil, scroll)
+    list:SetSize(400, 1)
+    scroll:SetScrollChild(list)
+    local back = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
+    back:SetSize(70, 24)
+    back:SetText("Back")
+    back:SetPoint("BOTTOMLEFT", 15, 13)
+    local tip = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    tip:SetPoint("LEFT", back, "RIGHT", 9, 0)
+    local buttons, history = {}, {}
+    local function show(id)
+        local rows, y, current = TrackerUtils.ChainRows(id), 0, 0
+        for i, info in ipairs(rows) do
+            local b = buttons[i]
+            if not b then
+                b = CreateFrame("Button", nil, list)
+                buttons[i] = b
+                b:SetWidth(400)
+                b:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight")
+                b.fill = b:CreateTexture(nil, "BACKGROUND")
+                b.fill:SetAllPoints()
+                b.label = b:CreateFontString(nil, "ARTWORK", "GameFontNormalSmall")
+                b.label:SetPoint("LEFT", 8, 0)
+                b.text = b:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+                b.text:SetPoint("LEFT", 102, 0)
+                b.text:SetWidth(290)
+                b.text:SetJustifyH("LEFT")
+                b:SetScript("OnClick", function(self)
+                    if self.id ~= f.id then
+                        history[#history+1] = f.id
+                        show(self.id)
+                    end
+                end)
+            end
+            b.id = info.id
+            b.label:SetText(info.label)
+            local done = Questie.db.char.complete and Questie.db.char.complete[info.id]
+            local active = TrackerData.ContainsQuest(info.id)
+            local status = done and "  |cff74d995Done|r" or active and "  |cff87cefaIn log|r" or ""
+            b.text:SetText(info.name .. status)
+            b.fill:SetColorTexture(0.98, 0.71, 0.18, info.current and 0.23 or i%2 == 0 and 0.045 or 0)
+            b:ClearAllPoints()
+            b:SetPoint("TOPLEFT", 0, -y)
+            if info.current then current = y end
+            local h = math.max(36, b.text:GetStringHeight()+16)
+            b:SetHeight(h)
+            b:Show()
+            y = y + h
+        end
+        for i=#rows+1,#buttons do buttons[i]:Hide() end
+        f.id = id
+        list:SetHeight(math.max(1,y))
+        back:SetEnabled(#history > 0)
+        tip:SetText(#rows == 1 and "No linked quests recorded for this quest." or "Click a linked quest to see its prerequisites and next steps.")
+        f:Show()
+        scroll:SetVerticalScroll(math.max(0,math.min(current-72,y-scroll:GetHeight())))
+    end
+    back:SetScript("OnClick", function() if #history > 0 then show(table.remove(history)) end end)
+    function f:Open(id)
+        wipe(history)
+        show(id)
+    end
+    return f
+end
+
+function TrackerUtils.ShowChain(id)
+    if type(id) ~= "number" or id <= 0 then return end
+    chainFrame = chainFrame or _ChainWindow()
+    chainFrame:Open(id)
+end
+
+function TrackerUtils.Snooze(q)
+    local char = Questie.db.char
+    char.betaSnooze = char.betaSnooze or {}
+    char.betaSnooze[q.Id] = {zone=q.zoneName, since=GetRealZoneText()}
+    if char.TrackerFocus == q.Id then
+        TrackerUtils:UnFocus()
+        QuestieLoader:ImportModule("QuestieQuest").ToggleQuestNotes(true)
+    end
+    QuestieTracker:Update()
+    Questie:Print("Quest snoozed. Type /devswake to restore all snoozed quests.")
+end
+
+if Questie and Questie.IsForever and SlashCmdList then
+    SLASH_DEVSWAKE1 = "/devswake"
+    SlashCmdList.DEVSWAKE = function()
+        Questie.db.char.betaSnooze = nil
+        QuestieCombatQueue:Queue(function() QuestieTracker:Update() end)
+    end
+    local zones = CreateFrame("Frame")
+    zones:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+    zones:SetScript("OnEvent", function()
+        local list = Questie.db and Questie.db.char and Questie.db.char.betaSnooze
+        if not list then return end
+        local name, changed = GetRealZoneText(), false
+        for id, entry in pairs(list) do
+            if entry.zone == name and entry.since ~= name then
+                list[id], changed = nil, true
+            else
+                entry.since = name
+            end
+        end
+        if changed then QuestieCombatQueue:Queue(function() QuestieTracker:Update() end) end
+    end)
+end
+
 function TrackerUtils:FocusQuest(questId, expectedQuest)
     local _, capabilities = TrackerMapEligibility.RefreshAndGetCapabilities(questId, expectedQuest)
     if not (capabilities and capabilities.canFocusQuest) then
         return false
     end
 
-    if Questie.db.char.TrackerFocus and Questie.db.char.TrackerFocus ~= questId then
-        TrackerUtils:UnFocus()
+    if Questie.db.char.TrackerFocus ~= questId then
+        if Questie.db.char.TrackerFocus then
+            TrackerUtils:UnFocus()
+        end
+        TrackerUtils.questToReveal = questId
     end
 
     Questie.db.char.TrackerFocus = questId
@@ -738,6 +991,10 @@ function TrackerUtils.RefreshAutoQuestZone()
 end
 
 function TrackerUtils.IsQuestZoneCollapsed(zoneName)
+    local char = Questie.db.char
+    if char.trackerManuallyOpenedZones and char.trackerManuallyOpenedZones[zoneName] then
+        return false
+    end
     if openZoneNames then
         local override = zoneOverrides[zoneName]
         if override ~= nil then
@@ -748,11 +1005,17 @@ function TrackerUtils.IsQuestZoneCollapsed(zoneName)
     return Questie.db.char.collapsedZones[zoneName] == true
 end
 
-function TrackerUtils.SetQuestZoneCollapsed(zoneName, collapsed)
+function TrackerUtils.SetQuestZoneCollapsed(zoneName, collapsed, manual)
+    local char = Questie.db.char
+    if manual then
+        char.trackerManuallyOpenedZones = char.trackerManuallyOpenedZones or {}
+        char.trackerManuallyOpenedZones[zoneName] = not collapsed or nil
+        char.collapsedZones[zoneName] = collapsed or nil
+    end
     if openZoneNames then
         zoneOverrides[zoneName] = collapsed
-    else
-        Questie.db.char.collapsedZones[zoneName] = collapsed or nil
+    elseif not manual then
+        char.collapsedZones[zoneName] = collapsed or nil
     end
 end
 
@@ -1182,6 +1445,12 @@ function TrackerUtils:GetSortedQuestIds()
         sortedQuestIds = groupedQuestIds
     end
 
+    if Questie.IsForever and C_Timer and C_Timer.NewTicker then
+        TrackerUtils.WatchTurnIns(completedQuestIds, sortObj)
+    end
+    if Questie.IsForever and #completedQuestIds > 1 then
+        TrackerUtils.SortTurnIns(completedQuestIds, questDetails)
+    end
     return sortedQuestIds, questDetails, pinnedQuestIds, completedQuestIds
 end
 

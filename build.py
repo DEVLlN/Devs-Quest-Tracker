@@ -204,7 +204,10 @@ def main():
                         if line[:10] == "## Version":
                             print("## Version: " + vs)
                         elif line[:8] == '## Title':
-                            print("## Title: DeV's Quest Tracker|cFF00FF00 " + vs + '|r')
+                            title = "DeV's Quest Tracker"
+                            if toc == tocs[160]:
+                                title = "DeV's Better Map and Quest Tracking"
+                            print(f"## Title: {title}|cFF00FF00 {vs}|r")
                         else:
                             print(line, end="")
 
@@ -323,13 +326,15 @@ def get_db_version(dbPath):
 def copy_content_to(release_folder_path):
     """Copy runtime directories and selected root files, excluding tests without changing shared lists."""
     selected_files = list(filesToInclude)
+    if 160 in includedExpansions:
+        selected_files.extend(["Import-PreviousSettings.cmd", "Import-PreviousSettings.ps1"])
     for number in EXPANSIONS:
         if number in includedExpansions:
             selected_files.extend(allTocs[number])
 
     for _, directories, files in os.walk("."):
         for directory in directories:
-            if directory in directoriesToInclude:
+            if directory in directoriesToInclude or (directory == "BetterMap" and 160 in includedExpansions):
                 shutil.copytree(
                     directory, "%s/%s" % (release_folder_path, directory),
                     ignore=shutil.ignore_patterns(*ignorePatterns),

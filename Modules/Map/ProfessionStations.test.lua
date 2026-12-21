@@ -251,6 +251,17 @@ describe("ProfessionStations", function()
             assert.is_false(_G["Questie"].db.profile.townsfolkConfig["Anvil"])
         end)
 
+        it("hides a station enabled only for the minimap after the profession is unlearned", function()
+            local profile = Questie.db.profile
+            profile.townsfolkMinimapVisibility = {Anvil = true}
+            setPlayerProfessions({})
+
+            assert.is_true(ProfessionStations.HideUnlearned())
+            assert.are_same(getExpectedIds("Anvil"), collectShown(QuestieMap.UnloadManualFrames))
+            assert.is_false(profile.townsfolkMinimapVisibility.Anvil)
+            profile.townsfolkMinimapVisibility = nil
+        end)
+
         it("should keep enabled stations the player still qualifies for", function()
             _G["Questie"].db.profile.townsfolkConfig["Anvil"] = true
             setPlayerProfessions({keys.BLACKSMITHING})

@@ -378,7 +378,7 @@ function _QuestieComms:BroadcastQuestLog(eventName, sendMode, targetPlayer) -- b
             if (not QuestieDB.QuestPointers[questId]) then
                 if Questie.db.profile.debugEnabled and not Questie._sessionWarnings[questId] then
                     if not Questie.IsSoD then
-                        Questie.Warning(l10n("The quest %s is missing from Questie's database. Please report this on GitHub or Discord!",
+                        Questie.Warning(l10n("The quest %s is missing from DeV’s Quest Tracker's database. Please report this on GitHub or Discord!",
                             tostring(questId)))
                     end
                     Questie._sessionWarnings[questId] = true
@@ -690,10 +690,10 @@ function _QuestieComms:OnCommReceived_unsafe(message, distribution, sender)
                     if (majorOwn < tonumber(major) or (majorOwn == tonumber(major) and minorOwn < tonumber(minor)) or (majorOwn == tonumber(major) and minorOwn == tonumber(minor) and patchOwn < tonumber(patch)) and (not UnitAffectingCombat("player"))) then
                         suggestUpdate = false;
                         if (majorOwn < tonumber(major)) then
-                            Questie:Print("|cffff0000", l10n("A Major patch for Questie exists!"), "|r");
+                            Questie:Print("|cffff0000", l10n("A Major patch for DeV’s Quest Tracker exists!"), "|r");
                             Questie:Print("|cffff0000", l10n("Please update as soon as possible!"), "|r");
                         else
-                            Questie:Print("|cffff0000", l10n("You have an outdated version of Questie!"), "|r");
+                            Questie:Print("|cffff0000", l10n("You have an outdated version of DeV’s Quest Tracker!"), "|r");
                             Questie:Print("|cffff0000", l10n("Please consider updating!"), "|r");
                         end
                     end
@@ -714,7 +714,7 @@ function _QuestieComms:OnCommReceived_unsafe(message, distribution, sender)
                 Questie.Error(l10n("You have an incompatible QuestieComms message! Please update!"), l10n("  Yours: v"), commMessageVersion, sender .. ": v",
                     decompressedData.msgVer);
             elseif (floor(commMessageVersion) > floor(decompressedData.msgVer)) then
-                Questie:Print("|cFFFF0000", l10n("WARNING!"), "|r", sender, l10n("has an incompatible Questie version, QuestieComms won't work!"),
+                Questie:Print("|cFFFF0000", l10n("WARNING!"), "|r", sender, l10n("has an incompatible DeV’s Quest Tracker version, QuestieComms won't work!"),
                     l10n(" Yours: v"), commMessageVersion, sender .. ": v", decompressedData.msgVer)
             end
             warnedUpdate = true;

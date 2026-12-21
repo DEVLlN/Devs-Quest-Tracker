@@ -555,6 +555,7 @@ describe("QuestieQuest", function()
         local mapIcon
         local minimapIcon
         local originalProfile
+        local originalIsForever
         local originalManualFrames
         local originalQuestFrames
         local originalThreadInstant
@@ -573,7 +574,10 @@ describe("QuestieQuest", function()
         end
 
         before_each(function()
+            dofile("Modules/Map/QuestieMap.lua")
             originalProfile = Questie.db.profile
+            originalIsForever = Questie.IsForever
+            Questie.IsForever = false
             Questie.db.profile = {enabled = true, enableMapIcons = true, enableMiniMapIcons = true}
             originalManualFrames = QuestieMap.manualFrames
             originalQuestFrames = QuestieMap.questIdFrames
@@ -596,12 +600,38 @@ describe("QuestieQuest", function()
 
         after_each(function()
             Questie.db.profile = originalProfile
+            Questie.IsForever = originalIsForever
             QuestieMap.manualFrames = originalManualFrames
             QuestieMap.questIdFrames = originalQuestFrames
             ThreadLib.ThreadInstant = originalThreadInstant
             ThreadLib.ThreadCallbackInstant = originalThreadCallback
             _G.QuestieTestManualMapIcon = nil
             _G.QuestieTestManualMinimapIcon = nil
+        end)
+
+        it("refreshes both surfaces using the manual category filter", function()
+            local visible = stub(QuestieMap, "IsManualIconVisible", function(_, minimap) return not minimap end)
+            local done = spy.new(function() end)
+
+            QuestieQuest.RefreshMapIconVisibility(done)
+            assert.is_false(mapIcon.hidden)
+            assert.is_true(minimapIcon.hidden)
+            assert.spy(done).was.called(1)
+
+            visible:revert()
+            QuestieQuest.RefreshMapIconVisibility()
+            assert.is_false(minimapIcon.hidden)
+        end)
+
+        it("keeps service pins visible on Forever when quest pins are turned off", function()
+            Questie.IsForever = true
+            Questie.db.profile.enableMapIcons = false
+            Questie.db.profile.enableMiniMapIcons = false
+
+            QuestieQuest.RefreshMapIconVisibility()
+
+            assert.is_false(mapIcon.hidden)
+            assert.is_false(minimapIcon.hidden)
         end)
 
         it("should leave map markers visible when minimap icons are disabled", function()

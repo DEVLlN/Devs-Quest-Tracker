@@ -2,6 +2,7 @@
 local QuestieMap = QuestieLoader:ImportModule("QuestieMap");
 ---@type QuestieQuest
 local QuestieQuest = QuestieLoader:ImportModule("QuestieQuest")
+local optionsDefaults = QuestieLoader:ImportModule("QuestieOptionsDefaults")
 ---@class QuestieMapUtils
 QuestieMap.utils = QuestieMap.utils or {}
 
@@ -110,33 +111,54 @@ function QuestieMap.utils.MapExplorationUpdate()
     QuestieQuest.private:ShowManualIcons()
 end
 
+local defaultBadgeScale, defaultQuestScale
+
+function QuestieMap.utils.GetQuestBadgeScale(questScale)
+    if not defaultBadgeScale then
+        local defaults = optionsDefaults:Load().profile
+        defaultBadgeScale, defaultQuestScale = defaults.globalScale, defaults.availableScale
+    end
+    local scale = (Questie.db.profile.globalScale or defaultBadgeScale) / defaultBadgeScale
+    return scale * (questScale or defaultQuestScale) / defaultQuestScale
+end
+
+function QuestieMap.utils.GetIconSize(frame, mapScale)
+    local profile = Questie.db.profile
+    local scale = frame.data.IconScale
+    local sizes = profile[frame.miniMapIcon and "miniMarkerSizes" or "worldMarkerSizes"]
+    local factor = 1
+    if sizes then
+        local key = frame.isManualIcon and ("service:" .. tostring(frame.manualType)) or ("quest:" .. tostring(frame.data.Icon))
+        factor = (sizes.all or 1) * (sizes[key] or 1)
+    end
+    if frame.fixedMapBadgeSize then
+        -- Normalize to the existing badge artwork at default settings.
+        return math.max(1, factor * frame.fixedMapBadgeSize * QuestieMap.utils.GetQuestBadgeScale(scale))
+    end
+    local surfaceScale
+    if frame.miniMapIcon then
+        surfaceScale = frame.isManualIcon and profile.globalMiniMapTownsfolkScale or profile.globalMiniMapScale
+        mapScale = 1
+    else
+        surfaceScale = frame.isManualIcon and profile.globalTownsfolkScale or profile.globalScale
+    end
+    return math.max(1, factor * (frame.mapBadgeSize or 16) * (scale or 1) * (surfaceScale or 0.7) * (mapScale or 1))
+end
+
 --- Rescale a single icon
 ---@param frameRef string|IconFrame @The global name/iconRef of the icon frame, e.g. "QuestieFrame1"
 ---@param mapScale number? @Scale value for the final size of the Icon
 function QuestieMap.utils.RescaleIcon(frameRef, mapScale)
-    local frame = frameRef;
-    local iconScale = mapScale or 1
+    local frame = frameRef
     if type(frameRef) == "string" then
         frame = _G[frameRef];
     end
     if frame and frame.data then
         if frame.data.GetIconScale then
             frame.data.IconScale = frame.data:GetIconScale();
-            local scale
-            if frame.miniMapIcon then
-                -- Use globalMiniMapTownsfolkScale for townsfolk icons, globalMiniMapScale for quest icons
-                local scaleProfile = frame.isManualIcon and Questie.db.profile.globalMiniMapTownsfolkScale or Questie.db.profile.globalMiniMapScale
-                scale = 16 * (frame.data.IconScale or 1) * (scaleProfile or 0.7);
-            else
-                --? If you ever chanage this logic, make sure you change the logic in QuestieMap:ProcessQueue() too!
-                local scaleProfile = frame.isManualIcon and Questie.db.profile.globalTownsfolkScale or Questie.db.profile.globalScale
-                scale = (16 * (frame.data.IconScale or 1) * (scaleProfile or 0.7)) * iconScale;
-            end
-
-            if scale > 1 then
-                frame:SetSize(scale, scale)
-                frame:GlowUpdate()
-            end
+            local size = QuestieMap.utils.GetIconSize(frame, mapScale)
+            frame:SetSize(size, size)
+            frame:GlowUpdate()
         else
             Questie.Error("A frame is lacking the GetIconScale function for resizing!", frame.data.Id);
         end

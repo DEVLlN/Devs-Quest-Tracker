@@ -75,7 +75,7 @@ end
 
 _CreateDescription  =function ()
     local desc = AceGUI:Create("Label")
-    desc:SetText(Questie:Colorize(l10n('Create an entry in your journal to remember a specific moment. Simply supply a title and description and Questie will remember it for you!'), 'yellow'))
+    desc:SetText(Questie:Colorize(l10n('Create an entry in your journal to remember a specific moment. Simply supply a title and description and DeV’s Quest Tracker will remember it for you!'), 'yellow'))
     desc:SetFullWidth(true)
     return desc
 end
@@ -106,7 +106,7 @@ _CreateNoteAddButton = function ()
 end
 
 _HandleNoteEntry = function ()
-    local error = Questie:Colorize('[Questie] ', 'lightBlue')
+    local error = Questie:Colorize('[DeV’s Quest Tracker] ', 'lightBlue')
     if titleBox:GetText() == '' then
         print (error .. l10n('No Title was entered. You must enter a title before submitting your note.'))
         return

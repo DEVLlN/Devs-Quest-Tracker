@@ -37,7 +37,7 @@ function VersionCheckDB.Check()
         end
     end
 
-    local context = ("Questie requires QuestieDB contract %d; installed QuestieDB version: %s. ")
+    local context = ("This addon requires QuestieDB contract %d; installed QuestieDB version: %s. ")
         :format(required, installedVersion)
     if type(LibQuestieDB) ~= "table" or type(LibQuestieDB.RequireContract) ~= "function" then
         return false, context .. "The provider contract API is unavailable. Install or update QuestieDB and reload."

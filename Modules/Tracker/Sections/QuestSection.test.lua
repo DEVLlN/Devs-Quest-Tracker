@@ -18,7 +18,7 @@ describe("QuestSection", function()
             GetHeight = function() return 10 end,
         }
         setmetatable(label, {__index = function() return function() end end})
-        local button = {}
+        local button = {SetMode = function(self, mode) self.mode = mode end}
         setmetatable(button, {__index = function() return function() end end})
         local line = {label = label, expandZone = button, expandQuest = button, playButton = button, questFocus = button, criteriaMark = button}
         setmetatable(line, {__index = function() return function() end end})
@@ -104,8 +104,13 @@ describe("QuestSection", function()
         TrackerQuestTimers = QuestieLoader:ImportModule("TrackerQuestTimers")
         TrackerQuestTimers.UpdateAndGetRemainingTime = function() end
 
+        QuestieLoader:ImportModule("QuestieCombatQueue").Queue = function(_, callback) callback() end
+        QuestieLoader:ImportModule("QuestieTracker").Update = function() end
+
         dofile("Localization/l10n.lua")
         dofile("Modules/Tracker/LinePool/LineBuilder.lua")
+        dofile("Modules/Tracker/TrackerCategoryOrder.lua")
+        Questie.db.char.trackerCategoryOrder = nil
         dofile("Modules/Tracker/Sections/QuestSection.lua")
         QuestSection = QuestieLoader:ImportModule("QuestSection")
     end)
@@ -122,6 +127,73 @@ describe("QuestSection", function()
 
         assert.are_same({"|cFFC0C0C0Elwynn Forest|r", "Quest 1", "Wolf slain: 1/5"}, texts)
         assert.spy(TrackerUtils.AddQuestItemButtons).was.called(1)
+    end)
+
+    it("makes completed kill rows and individual loot sources independently targetable", function()
+        Questie.IsForever = true
+        local quest = _Quest(1, 0, {
+            {Description = "7/7 Wolf slain", Completed = true, enemyNames = {"Wolf"}},
+            {Description = "0/3 Troll Charm", enemyNames = {"Forest Troll", "Hill Troll"}},
+        })
+
+        local function draw()
+            texts, drawnLines, availableLines = {}, {}, 100
+            QuestSection.Draw(_Details({{quest = quest, zoneName = "Elwynn Forest"}}))
+        end
+
+        draw()
+        assert.are.equal("Wolf", drawnLines[3].targetName)
+        assert.are.equal("0/3 Troll Charm", texts[4])
+        assert.are.equal(4, #drawnLines)
+        assert.are.equal(0, drawnLines[4].expandQuest.mode)
+
+        drawnLines[4].expandQuest.onToggleSources()
+        draw()
+        assert.are.equal(1, drawnLines[4].expandQuest.mode)
+        assert.are.equal("Forest Troll", drawnLines[5].targetName)
+        assert.are.equal("Hill Troll", drawnLines[6].targetName)
+
+        drawnLines[4].expandQuest.onToggleSources()
+        draw()
+        assert.are.equal("0/3 Troll Charm", texts[4])
+        assert.are.equal(4, #drawnLines)
+    end)
+
+    it("pages a long drop list without using up the tracker rows", function()
+        Questie.IsForever = true
+        local names = {}
+        for i = 1, 401 do
+            names[i] = "Mob " .. i
+        end
+        local first = _Quest(1, 0, {{Description = "0/1 Sharp Claw", enemyNames = names}})
+        local second = _Quest(2, 0, {{Description = "Another objective"}})
+        local function draw()
+            texts, drawnLines, availableLines = {}, {}, 27
+            QuestSection.Draw(_Details({
+                {quest = first, zoneName = "Elwynn Forest"},
+                {quest = second, zoneName = "Elwynn Forest"},
+            }))
+        end
+
+        draw()
+        assert.are.equal(5, #drawnLines)
+        drawnLines[3].expandQuest.onToggleSources()
+        draw()
+        assert.are.equal("0/1 Sharp Claw", texts[3])
+        assert.are.equal("Mob 1", drawnLines[5].targetName)
+        assert.are.equal("Mob 20", drawnLines[24].targetName)
+        assert.are.equal("Another objective", texts[26])
+
+        for _ = 1, 20 do
+            drawnLines[4].onNextSources()
+            draw()
+        end
+        assert.are.equal("Mob 401", drawnLines[5].targetName)
+        assert.are.equal("Another objective", texts[7])
+        drawnLines[4].onNextSources()
+        draw()
+        assert.are.equal("Mob 1", drawnLines[5].targetName)
+        drawnLines[3].expandQuest.onToggleSources()
     end)
 
     it("should mark only dungeon category labels and use the original collapse keys", function()
@@ -319,11 +391,35 @@ describe("QuestSection", function()
         assert.are_same({"|cFFC0C0C0Pinned Quests |TCompleteIcon:0|t +|r"}, texts)
     end)
 
+    it("draws one Completed Quests header for multiple zones and keeps unfinished quests in their own zones", function()
+        TrackerUtils.UsesQuestZoneGrouping = function() return true end
+        _G.C_Map = {GetAreaInfo = function() return "The Deadmines" end}
+        _G.C_LFGList = nil
+        assert.is_true(QuestSection.GetDungeonHeaders()["The Deadmines"])
+        local _, details = _Details({
+            {quest = _Quest(1, 0), zoneName = "Elwynn Forest"},
+            {quest = _Quest(2, 0), zoneName = "The Deadmines"},
+            {quest = _Quest(3, 0), zoneName = "Westfall"},
+            {quest = _Quest(4, 1), zoneName = "Elwynn Forest"},
+            {quest = _Quest(5, 1), zoneName = "Westfall"},
+            {quest = _Quest(6, 0), zoneName = "Westfall"},
+        })
+        Questie.db.char.collapsedZones = {
+            ["Elwynn Forest"] = true, ["The Deadmines"] = true, Westfall = true,
+            ["Questie:PinnedQuests"] = true, ["Questie:CompletedQuests"] = true,
+        }
+        QuestSection.DrawOrdered({1, 2, 6}, details, {3}, {4, 5})
+        assert.are.same({
+            "|cFFC0C0C0Completed Quests |cffd9be75(2 ready)|r |TCompleteIcon:0|t +|r", "|cFFC0C0C0Pinned Quests +|r",
+            "|cFFC0C0C0The Deadmines +|r", "|cFFC0C0C0Elwynn Forest +|r", "|cFFC0C0C0Westfall +|r",
+        }, texts)
+    end)
+
     it("draws a Completed Quests header only for visible completed entries", function()
         local ids, details = _Details({{quest = _Quest(1, 1), zoneName = "Westfall"}})
         Questie.db.char.collapsedZones["Questie:CompletedQuests"] = true
         QuestSection.Draw(ids, details, "completed")
-        assert.are_same({"|cFFC0C0C0Completed Quests |TCompleteIcon:0|t +|r"}, texts)
+        assert.are_same({"|cFFC0C0C0Completed Quests |cffd9be75(1 ready)|r |TCompleteIcon:0|t +|r"}, texts)
 
         texts = {}
         QuestSection.Draw({}, details, "completed")

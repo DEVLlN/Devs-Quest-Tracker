@@ -134,17 +134,17 @@ local tooltipsUILocales = {
         ["zhCN"] = "完成于",
         ["zhTW"] = "已完成",
     },
-    ["Questie Developer"] = {
+    ["DeV’s Quest Tracker Developer"] = {
         ["enUS"] = true,
-        ["deDE"] = "Questie-Entwickler",
-        ["esES"] = "Desarrollador de Questie",
-        ["esMX"] = "Desarrollador de Questie",
-        ["frFR"] = "Développeur de Questie",
+        ["deDE"] = "DeV’s Quest Tracker-Entwickler",
+        ["esES"] = "Desarrollador de DeV’s Quest Tracker",
+        ["esMX"] = "Desarrollador de DeV’s Quest Tracker",
+        ["frFR"] = "Développeur de DeV’s Quest Tracker",
         ["koKR"] = "퀘스티 개발자",
-        ["ptBR"] = "Desenvolvedor do Questie",
-        ["ruRU"] = "Разработчик Questie",
-        ["zhCN"] = "Questie 开发者",
-        ["zhTW"] = "Questie 開發者",
+        ["ptBR"] = "Desenvolvedor do DeV’s Quest Tracker",
+        ["ruRU"] = "Разработчик DeV’s Quest Tracker",
+        ["zhCN"] = "DeV’s Quest Tracker 开发者",
+        ["zhTW"] = "DeV’s Quest Tracker 開發者",
     }
 }
 

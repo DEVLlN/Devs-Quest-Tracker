@@ -54,7 +54,7 @@ function _QuestieTooltips:AddUnitDataToTooltip()
         local _, serverid, playerid = strsplit("-", guid or "");
         QuestieTooltips.lastGametooltipUnit = name
         if Questie.devChars[serverid] and tContains(Questie.devChars[serverid], playerid) then
-            GameTooltip:AddLine("|T" .. "Interface\\Icons\\INV_Misc_Map_01" .. ":0|t |cnIQ5:" .. l10n("Questie Developer") .. "|r")
+            GameTooltip:AddLine("|T" .. "Interface\\Icons\\INV_Misc_Map_01" .. ":0|t |cnIQ5:" .. l10n("DeV’s Quest Tracker Developer") .. "|r")
         end
     end
     lastGuid = guid;

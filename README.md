@@ -1,16 +1,26 @@
-# DeV's Quest Tracker
+# DeV's Better Map and Quest Tracker
 
-DeV's Quest Tracker is an unofficial fork of [Questie](https://github.com/Questie/Questie), based on Questie 12.15.0. This development release targets World of Warcraft Forever.
+An unofficial fork of [Questie](https://github.com/Questie/Questie) for WoW Forever 1.60.1 with an integrated world map, minimap markers and a customizable quest tracker.
 
 ## Install on WoW Forever
 
-1. Download the [complete Forever ZIP from Releases](https://github.com/DEVLlN/Devs-Quest-Tracker/releases).
-2. Extract both folders, `DevsQuestTracker` and `QuestieDB`, directly into `World of Warcraft/_forever_/Interface/AddOns/`.
-3. In WoW's AddOns list, enable DeV's Quest Tracker and QuestieDB, and disable stock Questie if installed. Type `/devstracker` in game to open the options.
+1. Install [DeV's Better Map and Quest Tracker on CurseForge](https://www.curseforge.com/wow/addons/devs-quest-tracker) or download the installable `DevsQuestTracker-12.15.5.zip` from the [GitHub release](https://github.com/DEVLlN/Devs-Quest-Tracker/releases/tag/v12.15.5). For manual installation, extract the `DevsQuestTracker` folder into `World of Warcraft/_forever_/Interface/AddOns/`.
+2. Install [QuestieDB](https://github.com/Questie/QuestieDB/releases) separately if your addon manager hasn't installed it. Disable stock Questie and OpenMap before enabling this fork.
+3. Open **Map → Icons** for world map and minimap markers. Use `/dbm` for map settings and `/devstracker settings` for tracker options.
 
-The complete ZIP includes the [official QuestieDB 1.1.6 Forever build](https://github.com/Questie/QuestieDB/releases/tag/v1.1.6). Use the tracker-only ZIP if you manage QuestieDB separately.
+To bring over existing Questie or OpenMap settings, exit WoW after extracting the ZIP and run `Import-PreviousSettings.cmd` from the installed `DevsQuestTracker` folder before your first login with the fork. It imports missing account and character settings from the old addons and keeps any settings the fork has already saved. Disable stock Questie and OpenMap when you enable the fork.
 
-The fork stores its own settings. New installations start with the addon's defaults.
+## What's new in 12.15.5
+
+### Minimap and world map
+
+- Gold arrows point to nearby markers above you. Blue arrows point to markers below you. When the terrain data cannot distinguish the floors, the arrow stays hidden. This works on both maps for supported quest, service, travel, waypoint and RareScanner pins.
+- Flight masters can now appear on the minimap with faction colors and discovery icons. Open **Map → Icons → Flight masters → ShortestPathForever** to adjust visibility and size. If Blizzard's flight master tracking is active, it takes priority. Turn it off to see the addon's markers.
+- Set minimap icon sizes independently of the world map for RareScanner rares, treasures and events, and Shortest Path Forever transport markers. Adjust sizes from 50% to 200% in **Map → Icons**.
+
+### Performance settings
+
+- Removed the map FPS limiter. Opening the map, running a benchmark and logging out now leave your FPS and VSync settings alone.
 
 ## Tracker changes
 
@@ -24,6 +34,8 @@ The fork stores its own settings. New installations start with the addon's defau
 
 ## Build from source
 
-Clone the repository with Git and run `python -X utf8 build.py --standalone --forever --release`. The installable ZIP is under `releases/`.
+Clone the repository with Git and run `python -X utf8 build.py --standalone --forever --release --version 12.15.5`. The installable ZIP is under `releases/`.
 
 Credit for the original addon goes to the Questie team and contributors. See [LICENSE.md](LICENSE.md) for the upstream licensing terms and [gpl-3.0.md](gpl-3.0.md) for the GPLv3 license text. Third-party notices remain with their respective files.
+
+The elevation index is derived from [Shortest Path Forever 1.59.5](https://github.com/cjber/shortest-path-forever) by cjber, including spawn heights from [CMaNGOS classic-db](https://github.com/cmangos/classic-db). See [the data credits](BetterMap/LICENSES/Elevation.md). To rebuild the index, run `python cli/build_floor_index.py <ShortestPathForever-folder>` before packaging.

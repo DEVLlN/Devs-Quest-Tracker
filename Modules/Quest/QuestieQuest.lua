@@ -200,31 +200,12 @@ function QuestieQuest:ShowQuestIcons()
     end
 end
 
--- Manual notes follow map visibility and exploration without quest-specific filters.
----@param icon IconFrame
----@return boolean
-local function _ShouldShowManualIcon(icon)
-    local profile = Questie.db.profile
-    if (not profile.enabled) then
-        return false
-    end
-
-    if profile.hideUnexploredMapIcons and icon.manualType ~= "any" and (not QuestieMap.utils.IsExplored(icon.UiMapID, icon.x, icon.y)) then
-        return false
-    end
-
-    if icon.miniMapIcon then
-        return profile.enableMiniMapIcons
-    end
-    return profile.enableMapIcons
-end
-
 function _QuestieQuest:ShowManualIcons()
     for _, townsfolk in pairs(QuestieMap.manualFrames) do
         for _, frameList in pairs(townsfolk) do
             for _, frameName in pairs(frameList) do
                 local icon = _G[frameName];
-                if icon ~= nil and icon.hidden and _ShouldShowManualIcon(icon) then
+                if icon ~= nil and icon.hidden and QuestieMap.ShouldShowManualIcon(icon) then
                     icon:FakeShow()
                 end
             end
@@ -264,12 +245,22 @@ function _QuestieQuest:HideManualIcons()
         for _, frameList in pairs(townsfolk) do
             for _, frameName in pairs(frameList) do
                 local icon = _G[frameName];
-                if icon ~= nil and (not icon.hidden) and (not _ShouldShowManualIcon(icon)) then
+                if icon ~= nil and (not icon.hidden) and not QuestieMap.ShouldShowManualIcon(icon) then
                     icon:FakeHide()
                 end
             end
         end
     end
+end
+
+function QuestieQuest.RefreshMapIconVisibility(onComplete)
+    ThreadLib.ThreadInstant(function()
+        QuestieQuest:HideQuestIcons()
+        QuestieQuest:ShowQuestIcons()
+        _QuestieQuest:HideManualIcons()
+        _QuestieQuest:ShowManualIcons()
+        if onComplete then onComplete() end
+    end)
 end
 
 function QuestieQuest:ClearAllNotes()
@@ -737,7 +728,7 @@ function QuestieQuest:GetAllQuestIds()
         elseif (not QuestieDB.QuestPointers[questId]) then
             if Questie.db.profile.debugEnabled and not Questie._sessionWarnings[questId] then
                 if not Questie.IsSoD then
-                    Questie.Warning(l10n("The quest %s is missing from Questie's database. Please report this on GitHub or Discord!",
+                    Questie.Warning(l10n("The quest %s is missing from DeV’s Quest Tracker's database. Please report this on GitHub or Discord!",
                         tostring(questId)))
                 end
                 Questie._sessionWarnings[questId] = true
@@ -884,7 +875,7 @@ function QuestieQuest:GetAllQuestIdsNoObjectives()
         if (not QuestieDB.QuestPointers[questId]) then
             if Questie.db.profile.debugEnabled and not Questie._sessionWarnings[questId] then
                 if not Questie.IsSoD then
-                    Questie.Warning(l10n("The quest %s is missing from Questie's database. Please report this on GitHub or Discord!",
+                    Questie.Warning(l10n("The quest %s is missing from DeV’s Quest Tracker's database. Please report this on GitHub or Discord!",
                         tostring(questId)))
                 end
                 Questie._sessionWarnings[questId] = true

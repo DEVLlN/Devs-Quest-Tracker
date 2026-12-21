@@ -242,20 +242,20 @@ function QuestieOptionsEngine.tabs.advanced:Initialize()
             reset_header = {
                 type = "divider",
                 order = 4,
-                title = "Reset Questie",
+                title = "Reset DeV’s Quest Tracker",
                 width = "full",
             },
             reset_text = {
                 type = "text",
                 order = 4.1,
-                title = "Hitting this button will reset all of the Questie configuration settings back to their default values. (Excluding Localization)",
+                title = "Hitting this button will reset all of the DeV’s Quest Tracker configuration settings back to their default values. (Excluding Localization)",
                 width = "full",
                 titleSize = 12,
             },
             github_text = {
                 type = "text",
                 order = 4.15,
-                title = "Questie is under active development for World of Warcraft: Classic. Please check GitHub for the latest alpha builds or to report issues. Or join us on our discord! (( https://github.com/Questie/Questie/ ))",
+                title = "Quest tracking and a seamless world map for WoW Forever.",
                 titleFormat = function(var) return Questie:Colorize(var, "purple") end,
                 width = "full",
                 titleSize = 12,
@@ -263,9 +263,9 @@ function QuestieOptionsEngine.tabs.advanced:Initialize()
             questieReset = {
                 type = "button",
                 order = 4.2,
-                title = "Reset Questie",
-                btnLabel = "Reset Questie",
-                tooltip = "Reset Questie to the default values for all settings.",
+                title = "Reset DeV’s Quest Tracker",
+                btnLabel = "Reset DeV’s Quest Tracker",
+                tooltip = "Reset DeV’s Quest Tracker to the default values for all settings.",
                 width = "half",
                 align = "CENTER",
                 func = function()
@@ -275,8 +275,8 @@ function QuestieOptionsEngine.tabs.advanced:Initialize()
             questieJourneyReset = {
                 type = "button",
                 order = 4.3,
-                title = "Reset Questie Journey",
-                btnLabel = "Reset Questie Journey",
+                title = "Reset DeV’s Quest Tracker Journey",
+                btnLabel = "Reset DeV’s Quest Tracker Journey",
                 tooltip = "Clear the Journey of the current character",
                 width = "half",
                 align = "CENTER",
@@ -289,7 +289,7 @@ function QuestieOptionsEngine.tabs.advanced:Initialize()
                 order = 4.4,
                 title = "Open Profiler",
                 btnLabel = "Open Profiler",
-                tooltip = "Open the Questie profiler, this is useful for tracking down the source of lag / frame spikes.",
+                tooltip = "Open the DeV’s Quest Tracker profiler, this is useful for tracking down the source of lag / frame spikes.",
                 width = "half",
                 align = "CENTER",
                 func = function()
@@ -318,7 +318,7 @@ function QuestieOptionsEngine.tabs.advanced:Initialize()
                 type = "checkbox",
                 order = 5.01,
                 title = "Enable bug workarounds",
-                tooltip = "If checked, Questie will hotfix vanilla UI bugs.",
+                tooltip = "If checked, DeV’s Quest Tracker will hotfix vanilla UI bugs.",
                 width = "half",
                 get = function()
                     return Questie.db.profile.bugWorkarounds
@@ -598,7 +598,7 @@ Popup.Dialogs["QUESTIE_RESET_CONFIRM_NATIVE"] = {
         ReloadUI()
     end,
     OnShow = function(self)
-        local confirmText = l10n("Are you sure you want to reset Questie to default settings?")
+        local confirmText = l10n("Are you sure you want to reset DeV’s Quest Tracker to default settings?")
         self.Text:SetText(confirmText)
         self:SetFrameStrata("FULLSCREEN_DIALOG")
         self:Raise()
@@ -617,7 +617,7 @@ Popup.Dialogs["QUESTIE_JOURNEY_RESET_CONFIRM_NATIVE"] = {
         ReloadUI()
     end,
     OnShow = function(self)
-        local confirmText = l10n("Are you sure you want to reset the Questie Journey for this character?")
+        local confirmText = l10n("Are you sure you want to reset the DeV’s Quest Tracker Journey for this character?")
         self.Text:SetText(confirmText)
         self:SetFrameStrata("FULLSCREEN_DIALOG")
         self:Raise()

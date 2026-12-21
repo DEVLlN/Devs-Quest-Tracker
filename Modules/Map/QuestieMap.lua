@@ -253,15 +253,18 @@ end
 
 ---@return number @A scale value that is based of the map currently open, smaller icons for World and Continent
 function QuestieMap.GetScaleValue()
-    local mapId = HBDPins.worldmapProvider:GetMap():GetMapID();
+    local provider = HBDPins.worldmapProvider
+    local map = provider and provider:GetMap()
+    local mapId = map and map:GetMapID()
     local scaling = 1;
-    if C_Map and C_Map.GetAreaInfo then
+    if mapId and C_Map and C_Map.GetAreaInfo then
         local mapInfo = C_Map.GetMapInfo(mapId)
-        if (mapInfo.mapType == 0) then --? Cosmic, This is probably not needed but for the sake of completion...
+        local mapType = mapInfo and mapInfo.mapType
+        if (mapType == 0) then -- Cosmic
             scaling = 0.85
-        elseif (mapInfo.mapType == 1) then -- World
+        elseif (mapType == 1) then -- World
             scaling = 0.85
-        elseif (mapInfo.mapType == 2) then -- Continent
+        elseif (mapType == 2) then -- Continent
             scaling = 0.9
         end
     end
@@ -367,10 +370,7 @@ function QuestieMap.ProcessQueue()
             local frame = mapDrawCall[2];
             HBDPins:AddWorldMapIconMap(tunpack(mapDrawCall));
 
-            --? If you ever chanage this logic, make sure you change the logic in QuestieMap.utils:RescaleIcon function too!
-            -- Use globalTownsfolkScale for townsfolk icons, globalScale for quest icons
-            local scaleProfile = frame.isManualIcon and Questie.db.profile.globalTownsfolkScale or Questie.db.profile.globalScale
-            local size = (16 * (frame.data.IconScale or 1) * (scaleProfile or 0.7)) * scaleValue;
+            local size = QuestieMap.utils.GetIconSize(frame, scaleValue)
             frame:SetSize(size, size)
 
             QuestieMap.utils.SetDrawOrder(frame)
@@ -535,6 +535,32 @@ function QuestieMap:ShowObject(objectID, icon, scale, title, body, disableShiftT
     end
 end
 
+---@param icon IconFrame
+---@return boolean
+function QuestieMap.ShouldShowManualIcon(icon)
+    local profile = Questie.db.profile
+    if not profile.enabled then return false end
+
+    -- Forever's per-map switches are for quest pins. Manual pins have their own category controls.
+    if not Questie.IsForever then
+        local enabled = icon.miniMapIcon and profile.enableMiniMapIcons or not icon.miniMapIcon and profile.enableMapIcons
+        if not enabled then return false end
+    end
+    if profile.hideUnexploredMapIcons and icon.manualType ~= "any"
+        and not QuestieMap.utils.IsExplored(icon.UiMapID, icon.x, icon.y) then
+        return false
+    end
+    local visible = QuestieMap.IsManualIconVisible
+    return not visible or visible(icon.manualType, icon.miniMapIcon == true)
+end
+
+-- Both map layers point at the same spawn. Keep named landmark hints if present.
+local function BindTerrainPair(icon, mini, map, x, y)
+    if not QuestieMap.BindTerrainPin or icon.ReleaseServiceFloor then return end
+    QuestieMap.BindTerrainPin(icon, map, x / 100, y / 100, true)
+    QuestieMap.BindTerrainPin(mini, map, x / 100, y / 100, true)
+end
+
 -- Draw manually added NPC/object notes
 -- TODO: item and custom notes
 ---@param data table<...> @A table created by the calling function, must contain `id`, `Name`, `GetIconScale()`, and `Type`
@@ -555,6 +581,7 @@ function QuestieMap:DrawManualIcon(data, areaID, x, y, typ)
 
     -- this needs to be refactored. Fix the capitalization. Who made this id instead of Id?
     data.Id = data.id
+    data.IconScale = data:GetIconScale() or 0.7
 
     local uiMapId = ZoneDB:GetUiMapIdByAreaId(areaID)
     if (not uiMapId) then
@@ -584,8 +611,8 @@ function QuestieMap:DrawManualIcon(data, areaID, x, y, typ)
     icon.UiMapID = uiMapId
     icon.miniMapIcon = false;
     icon.texture:SetTexture(texture)
-    icon:SetWidth(16 * (data:GetIconScale() or 0.7))
-    icon:SetHeight(16 * (data:GetIconScale() or 0.7))
+    local worldSize = QuestieMap.utils.GetIconSize(icon)
+    icon:SetSize(worldSize, worldSize)
 
     -- add the map icon
     QuestieMap:QueueDraw(QuestieMap.ICON_MAP_TYPE, Questie, icon, icon.UiMapID, x / 100, y / 100, HBD_PINS_WORLDMAP_SHOW_WORLD)
@@ -599,18 +626,28 @@ function QuestieMap:DrawManualIcon(data, areaID, x, y, typ)
     if data.IconColor ~= nil and Questie.db.profile.questMinimapObjectiveColors then
         colorsMinimap = data.IconColor
     end
-    iconMinimap:SetWidth(16 * ((data:GetIconScale() or 0.7) * (Questie.db.profile.globalMiniMapTownsfolkScale or 0.7)))
-    iconMinimap:SetHeight(16 * ((data:GetIconScale() or 0.7) * (Questie.db.profile.globalMiniMapTownsfolkScale or 0.7)))
     iconMinimap.data = data
     iconMinimap.x = x
     iconMinimap.y = y
     iconMinimap.AreaID = areaID -- used by QuestieFramePool
     iconMinimap.UiMapID = uiMapId
     iconMinimap.texture:SetTexture(texture)
+    -- Exclude the bright bevel on square inventory art as it crosses fractional pixels.
+    if type(texture) == "number" or (type(texture) == "string" and texture:lower():find("^interface[\\/]icons[\\/]")) then
+        iconMinimap.texture:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+        iconMinimap.insetInventoryArt = true
+    end
     iconMinimap.texture:SetVertexColor(colorsMinimap[1], colorsMinimap[2], colorsMinimap[3], 1);
     iconMinimap.miniMapIcon = true;
+    local minimapSize = QuestieMap.utils.GetIconSize(iconMinimap)
+    iconMinimap:SetSize(minimapSize, minimapSize)
     -- Waypoints drawn for the map icon follow this icon's visibility on the minimap.
     icon.minimapTwin = iconMinimap
+    if QuestieMap.BindServiceFloor and data.spawnType == "monster" then
+        QuestieMap.BindServiceFloor(icon, uiMapId, data.id)
+        QuestieMap.BindServiceFloor(iconMinimap, uiMapId, data.id)
+    end
+    BindTerrainPair(icon, iconMinimap, uiMapId, x, y)
 
     if (not iconMinimap.FadeLogic) then
         iconMinimap.SetFade = _MinimapIconSetFade
@@ -621,19 +658,8 @@ function QuestieMap:DrawManualIcon(data, areaID, x, y, typ)
     QuestieMap:QueueDraw(QuestieMap.ICON_MINIMAP_TYPE, Questie, iconMinimap, iconMinimap.UiMapID, x / 100, y / 100, true, true);
     tinsert(QuestieMap.manualFrames[typ][data.id], iconMinimap:GetName())
 
-    -- make sure notes are only shown when they are supposed to
-    if (not Questie.db.profile.enabled) then -- TODO: or (not Questie.db.profile.manualNotes)
-        icon:FakeHide()
-        iconMinimap:FakeHide()
-    else
-        local isUnexplored = typ ~= "any" and Questie.db.profile.hideUnexploredMapIcons and (not QuestieMap.utils.IsExplored(uiMapId, x, y))
-        if isUnexplored or (not Questie.db.profile.enableMapIcons) then
-            icon:FakeHide()
-        end
-        if isUnexplored or (not Questie.db.profile.enableMiniMapIcons) then
-            iconMinimap:FakeHide()
-        end
-    end
+    if not QuestieMap.ShouldShowManualIcon(icon) then icon:FakeHide() end
+    if not QuestieMap.ShouldShowManualIcon(iconMinimap) then iconMinimap:FakeHide() end
 
     QuestieMap.utils.RescaleIcon(icon)
 
@@ -710,6 +736,7 @@ function QuestieMap:DrawWorldIcon(data, areaID, x, y, phase, showFlag)
     iconMinimap:UpdateTexture(Questie.usedIcons[data.Icon]);
     -- Waypoints drawn for the map icon follow this icon's visibility on the minimap.
     iconMap.minimapTwin = iconMinimap
+    BindTerrainPair(iconMap, iconMinimap, uiMapId, x, y)
 
     if (not iconMinimap.FadeLogic) then
         iconMinimap.SetFade = _MinimapIconSetFade
@@ -754,7 +781,7 @@ function QuestieMap:DrawWaypoints(icon, entity, waypoints, zone, hostile)
 end
 
 _MinimapIconSetFade = function(self, value)
-    if self.lastGlowFade ~= value then
+    if self.lastGlowFade ~= value or self.texture.a ~= value then
         self.lastGlowFade = value
         self.glowTexture:SetVertexColor(self.glowTexture.r, self.glowTexture.g, self.glowTexture.b, value)
         self.texture:SetVertexColor(self.texture.r, self.texture.g, self.texture.b, value)

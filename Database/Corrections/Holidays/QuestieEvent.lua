@@ -204,7 +204,7 @@ function QuestieEvent:Load()
 
         if _WithinDates(startDay, startMonth, startHour, startMinute, endDay, endMonth, endHour, endMinute) and (eventCorrections[eventName] ~= false) then
             if Questie.db.profile.showEventQuests then
-                print(Questie:Colorize("[Questie]"), "|cFF6ce314" .. l10n("The \"%s\" world event is active!", l10n(eventName)))
+                print(Questie:Colorize("[DeV’s Quest Tracker]"), "|cFF6ce314" .. l10n("The \"%s\" world event is active!", l10n(eventName)))
             end
             activeEvents[eventName] = true
         end
@@ -267,7 +267,7 @@ function QuestieEvent:Load()
 
     if dmfIsActive then
         if Questie.db.profile.showEventQuests then
-            print(Questie:Colorize("[Questie]"), "|cFF6ce314" .. l10n("The \"%s\" world event is active!", l10n("Darkmoon Faire")))
+            print(Questie:Colorize("[DeV’s Quest Tracker]"), "|cFF6ce314" .. l10n("The \"%s\" world event is active!", l10n("Darkmoon Faire")))
         end
     end
 
@@ -512,7 +512,7 @@ _LoadDarkmoonFaire = function(eventLocation)
     end
 
     if Questie.db.profile.showEventQuests then
-        print(Questie:Colorize("[Questie]"), "|cFF6ce314" .. l10n("The Darkmoon Faire is up in %s!", l10n(DMF_LOCATION_NAMES[eventLocation])))
+        print(Questie:Colorize("[DeV’s Quest Tracker]"), "|cFF6ce314" .. l10n("The Darkmoon Faire is up in %s!", l10n(DMF_LOCATION_NAMES[eventLocation])))
     end
 end
 

@@ -362,16 +362,16 @@ local searchLocales = {
         ["zhCN"] = "\n启用时，即使该任务处于活动状态也将其在地图中隐藏。\n\n也可以通过在地图上按住Shift+单击来隐藏该任务",
         ["zhTW"] = "\n啟用時，即使是正在進行中的任務，也會在地圖上隱藏。\n\n也可以按住 Shift 點擊地圖上的任務來隱藏",
     },
-    ["Hidden by Questie"] = {
+    ["Hidden by DeV’s Quest Tracker"] = {
         ["enUS"] = true,
-        ["deDE"] = "Von Questie versteckt",
-        ["esES"] = "Ocultado por Questie",
-        ["esMX"] = "Ocultado por Questie",
-        ["frFR"] = "Cachée par Questie",
+        ["deDE"] = "Von DeV’s Quest Tracker versteckt",
+        ["esES"] = "Ocultado por DeV’s Quest Tracker",
+        ["esMX"] = "Ocultado por DeV’s Quest Tracker",
+        ["frFR"] = "Cachée par DeV’s Quest Tracker",
         ["koKR"] = "퀘스티로 숨겨짐",
-        ["ptBR"] = "Oculto por Questie",
+        ["ptBR"] = "Oculto por DeV’s Quest Tracker",
         ["ruRU"] = "Скрыто аддоном",
-        ["zhCN"] = "被Questie隐藏",
+        ["zhCN"] = "被DeV’s Quest Tracker隐藏",
         ["zhTW"] = "被任務位置提示插件隱藏",
     },
     ["This item is blacklisted because it has too many sources"] = {

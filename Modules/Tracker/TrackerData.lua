@@ -8,6 +8,8 @@ local TrackerData = QuestieLoader:CreateModule("TrackerData")
 local QuestieCompat = QuestieLoader:ImportModule("QuestieCompat")
 ---@type QuestLogCache
 local QuestLogCache = QuestieLoader:ImportModule("QuestLogCache")
+---@type QuestieDB
+local QuestieDB = QuestieLoader:ImportModule("QuestieDB")
 ---@type QuestiePlayer
 local QuestiePlayer = QuestieLoader:ImportModule("QuestiePlayer")
 ---@type TrackerQuestieBehavior
@@ -35,6 +37,40 @@ local l10n = QuestieLoader:ImportModule("l10n")
 
 local quests = {}
 local counterTypes = {monster = true, item = true, object = true, reputation = true, killcredit = true, spell = true}
+
+local function _GetEnemyNames(objective)
+    if objective.Type ~= "monster" and objective.Type ~= "killcredit" and objective.Type ~= "item" then
+        return
+    end
+
+    local names, seen = {}, {}
+    local function addName(name)
+        if type(name) == "string" and name ~= "" and not name:find("[%c%[%];%%|]") and not seen[name] then
+            names[#names + 1] = name
+            seen[name] = true
+        end
+    end
+    -- The native kill row names the intended mob. Map data can include
+    -- different creatures or be indexed differently from the native log.
+    if objective.Type == "monster" and GetLocale and GetLocale() == "enUS" then
+        local text = objective.Description
+        addName(text:match("^%d+/%d+ (.-) slain$") or text:match("^(.-) slain: %d+/%d+$"))
+        if #names > 0 then
+            return names
+        end
+    end
+    for _, spawn in pairs(objective.spawnList or {}) do
+        if spawn.Hostile then
+            addName(spawn.Name)
+        end
+    end
+    if #names == 0 and objective.Type == "monster" and objective.Id then
+        addName(QuestieDB.QueryNPCSingle(objective.Id, "name"))
+    end
+    table.sort(names)
+    return names
+end
+
 -- Increases whenever a quest is added, removed or changes its layout signature, or a quest timer starts or stops.
 local revision = 0
 local timerCount = 0
@@ -64,7 +100,8 @@ local function _GetLayoutSignature(displayQuest)
         displayQuest.completionState, displayQuest.isComplete, displayQuest.objectivesLoaded, displayQuest.enrichment ~= nil,
         QuestieLib:GetQuestTypeSuffix(displayQuest.Id), TrackerUtils:GetCompletionText(displayQuest), table.concat(itemIds, ","))
     for _, objective in ipairs(displayQuest.Objectives) do
-        _AppendStrings(parts, objective.Type, objective.Description, objective.Collected, objective.Needed, objective.Completed)
+        _AppendStrings(parts, objective.Type, objective.Description, objective.Collected, objective.Needed, objective.Completed,
+            objective.enemyNames and table.concat(objective.enemyNames, "\030"))
     end
     return table.concat(parts, "\031")
 end
@@ -128,6 +165,11 @@ local function _RefreshQuest(questId, title, level, header, nativeComplete)
     -- Resolve quest completion and apply Questie-specific behavior in one place, including the unloaded case.
     -- This step never replaces the native title, objective wording or live progress with database values.
     TrackerQuestieBehavior.Apply(displayQuest, cached, nativeComplete)
+    if Questie.IsForever then
+        for _, objective in ipairs(displayQuest.Objectives) do
+            objective.enemyNames = _GetEnemyNames(objective)
+        end
+    end
 
     local signature = _GetLayoutSignature(displayQuest)
     if signature ~= displayQuest.layoutSignature then

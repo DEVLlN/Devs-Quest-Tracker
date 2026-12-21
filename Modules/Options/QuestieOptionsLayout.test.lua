@@ -170,6 +170,13 @@ describe("QuestieOptionsLayout", function()
         assert.is_nil(created["SÄUME"])
     end)
 
+    it("ignores icon paths and atlas names while searching", function()
+        local option = {title = "|TInterface\\Minimap\\Ping:18:18|t |A:flight-master:18:18|a World map ping"}
+        assert.is_true(QuestieOptionsLayout.MatchesSearch(option, "world ping"))
+        assert.is_false(QuestieOptionsLayout.MatchesSearch(option, "minimap"))
+        assert.is_false(QuestieOptionsLayout.MatchesSearch(option, "flight"))
+    end)
+
     it("should ignore invisible options while searching", function()
         Build({
             hidden = {type = "spacer", title = "Map icons", order = 1, visible = false, width = "full"},

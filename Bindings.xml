@@ -5,4 +5,11 @@
     <Binding name="QUESTIE_TOGGLE_TRACKER" category="DeV's Quest Tracker">
         QuestieLoader:ImportModule("QuestieTracker").ToggleTracker()
     </Binding>
+    <Binding name="DEVSBETTERMAP_FIND" category="DeV's Better Map">DevsBetterMap_Binding("find")</Binding>
+    <Binding name="DEVSBETTERMAP_SEARCH" category="DeV's Better Map">DevsBetterMap_Binding("search")</Binding>
+    <Binding name="DEVSBETTERMAP_PIN" category="DeV's Better Map">DevsBetterMap_Binding("pin")</Binding>
+    <Binding name="DEVSBETTERMAP_PINS" category="DeV's Better Map">DevsBetterMap_Binding("pins")</Binding>
+    <Binding name="DEVSBETTERMAP_QUILL" category="DeV's Better Map">DevsBetterMap_Binding("quill")</Binding>
+    <Binding name="DEVSBETTERMAP_QUESTLOG" category="DeV's Better Map">DevsBetterMap_Binding("questlog")</Binding>
+    <Binding name="DEVSBETTERMAP_MENU" category="DeV's Better Map">DevsBetterMap_Binding("menu")</Binding>
 </Bindings>

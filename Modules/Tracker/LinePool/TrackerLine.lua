@@ -93,6 +93,7 @@ function TrackerLine.New(index, parent, previousLine, OnEnter, OnLeave, OnQuestA
     function line:SetQuest(quest)
         self.Quest = quest
         self.Recipe = nil
+        self.RecipeReagent = nil
         self.expandQuest.questId = quest.Id
 
         OnQuestAdded(quest.Id, self)
@@ -108,8 +109,10 @@ function TrackerLine.New(index, parent, previousLine, OnEnter, OnLeave, OnQuestA
     end
 
     ---@param recipe TrackerRecipe
-    function line:SetRecipe(recipe)
+    ---@param reagent TrackerRecipeReagent?
+    function line:SetRecipe(recipe, reagent)
         self.Recipe = recipe
+        self.RecipeReagent = reagent
         self.Quest = nil
         self.Objective = nil
     end
@@ -225,6 +228,10 @@ end
 
 ---@param button string
 _OnClickQuest = function(self, button)
+    if self.onNextSources and button == "LeftButton" and not IsModifierKeyDown() then
+        self.onNextSources()
+        return
+    end
     Questie.Debug(Questie.DEBUG_DEVELOP, "[TrackerLine:_OnClickQuest]")
     if (not self.Quest) then
         return
@@ -236,6 +243,9 @@ _OnClickQuest = function(self, button)
 
     if TrackerShortcuts.IsLinkClick(button) then
         ChatEdit_InsertLink(TrackerData.GetQuestLink(self.Quest))
+    elseif self.Objective and button == "LeftButton" and not IsModifierKeyDown()
+        and (TrackerRecipes.OpenQuestCraft(self.Objective) or TrackerRecipes.FindQuestItemVendor(self.Objective)) then
+        return
     -- Without TomTom its shortcut is hidden in the options and does nothing, so it must not take the click from another shortcut.
     elseif TrackerUtils.IsTomTomAvailable() and TrackerShortcuts.Matches("trackerbindSetTomTom", button) then
         TrackerUtils.SetQuestTomTomTarget(self.Quest.Id, self.Quest.enrichment)
@@ -322,6 +332,10 @@ _OnClickRecipe = function(self, button)
 
     if TrackerShortcuts.IsLinkClick(button) then
         ChatEdit_InsertLink(TrackerRecipes.GetLink(self.Recipe.Id))
+    elseif self.RecipeReagent and button == "LeftButton"
+        and not (IsShiftKeyDown() or IsControlKeyDown() or IsAltKeyDown())
+        and TrackerRecipes.SearchReagent(self.RecipeReagent) then
+        return
     elseif TrackerShortcuts.Matches("trackerbindUntrack", button) then
         TrackerRecipes.Untrack(self.Recipe.Id)
     elseif TrackerShortcuts.Matches("trackerbindOpenQuestLog", button) then

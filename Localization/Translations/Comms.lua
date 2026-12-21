@@ -2,17 +2,17 @@
 local l10n = QuestieLoader:ImportModule("l10n")
 
 local commsLocales = {
-    ["A Major patch for Questie exists!"] = {
+    ["A Major patch for DeV’s Quest Tracker exists!"] = {
         ["enUS"] = true,
-        ["deDE"] = "Es gibt eine neue Major-Version von Questie!",
-        ["esES"] = "¡Existe un parche importante para Questie!",
-        ["esMX"] = "¡Existe un parche importante para Questie!",
-        ["frFR"] = "Une mise à jour majeure pour Questie est disponible !",
+        ["deDE"] = "Es gibt eine neue Major-Version von DeV’s Quest Tracker!",
+        ["esES"] = "¡Existe un parche importante para DeV’s Quest Tracker!",
+        ["esMX"] = "¡Existe un parche importante para DeV’s Quest Tracker!",
+        ["frFR"] = "Une mise à jour majeure pour DeV’s Quest Tracker est disponible !",
         ["koKR"] = "퀘스티의 중요 업데이트가 존재합니다!",
-        ["ptBR"] = "Existe uma atualização importante para o Questie!",
-        ["ruRU"] = "Выпущено важное обновление Questie!",
-        ["zhCN"] = "任务提示插件 Questie 已发布重要的更新版本！",
-        ["zhTW"] = "任務位置提示插件 Questie 已有重要的更新版本！",
+        ["ptBR"] = "Existe uma atualização importante para o DeV’s Quest Tracker!",
+        ["ruRU"] = "Выпущено важное обновление DeV’s Quest Tracker!",
+        ["zhCN"] = "任务提示插件 DeV’s Quest Tracker 已发布重要的更新版本！",
+        ["zhTW"] = "任務位置提示插件 DeV’s Quest Tracker 已有重要的更新版本！",
     },
     ["Please update as soon as possible!"] = {
         ["enUS"] = true,
@@ -26,17 +26,17 @@ local commsLocales = {
         ["zhCN"] = "请尽快更新！",
         ["zhTW"] = "請盡快更新！",
     },
-    ["You have an outdated version of Questie!"] = {
+    ["You have an outdated version of DeV’s Quest Tracker!"] = {
         ["enUS"] = true,
-        ["deDE"] = "Du hast eine veraltete Questie-Version!",
-        ["esES"] = "¡Tienes una versión desactualizada de Questie!",
-        ["esMX"] = "¡Tienes una versión desactualizada de Questie!",
-        ["frFR"] = "Vous avez une version obsolète de Questie !",
+        ["deDE"] = "Du hast eine veraltete DeV’s Quest Tracker-Version!",
+        ["esES"] = "¡Tienes una versión desactualizada de DeV’s Quest Tracker!",
+        ["esMX"] = "¡Tienes una versión desactualizada de DeV’s Quest Tracker!",
+        ["frFR"] = "Vous avez une version obsolète de DeV’s Quest Tracker !",
         ["koKR"] = "오래된 퀘스티 버전을 사용 중입니다",
-        ["ptBR"] = "Você tem uma versão desatualizada de Questie!",
-        ["ruRU"] = "Вы используете устаревшую версию Questie!",
-        ["zhCN"] = "你的任务提示插件 Questie 已经过期！",
-        ["zhTW"] = "你的任務位置提示插件 Questie 已經過期！",
+        ["ptBR"] = "Você tem uma versão desatualizada de DeV’s Quest Tracker!",
+        ["ruRU"] = "Вы используете устаревшую версию DeV’s Quest Tracker!",
+        ["zhCN"] = "你的任务提示插件 DeV’s Quest Tracker 已经过期！",
+        ["zhTW"] = "你的任務位置提示插件 DeV’s Quest Tracker 已經過期！",
     },
     ["Please consider updating!"] = {
         ["enUS"] = true,
@@ -74,17 +74,17 @@ local commsLocales = {
         ["zhCN"] = "  你的: v",
         ["zhTW"] = "  你的: v",
     },
-    ["has an incompatible Questie version, QuestieComms won't work!"] = {
+    ["has an incompatible DeV’s Quest Tracker version, QuestieComms won't work!"] = {
         ["enUS"] = true,
-        ["deDE"] = "hat eine inkompatible Questie-Version, QuestieComms wird nicht funktionieren!",
-        ["esES"] = "tiene una versión de Questie incompatible, ¡QuestieComms no funcionará!",
-        ["esMX"] = "tiene una versión de Questie incompatible, ¡QuestieComms no funcionará!",
-        ["frFR"] = "a une version incompatible de Questie, QuestieComms ne fonctionnera pas !",
+        ["deDE"] = "hat eine inkompatible DeV’s Quest Tracker-Version, QuestieComms wird nicht funktionieren!",
+        ["esES"] = "tiene una versión de DeV’s Quest Tracker incompatible, ¡QuestieComms no funcionará!",
+        ["esMX"] = "tiene una versión de DeV’s Quest Tracker incompatible, ¡QuestieComms no funcionará!",
+        ["frFR"] = "a une version incompatible de DeV’s Quest Tracker, QuestieComms ne fonctionnera pas !",
         ["koKR"] = "호환 되지 않는 퀘스티 버전입니다. 퀘스티와 통신이 안됩니다!",
-        ["ptBR"] = "possui uma versão incompatível de Questie, o QuestieComms não funcionará!",
-        ["ruRU"] = "имеет несовместимую версию Questie, QuestieComms работать не будет!",
-        ["zhCN"] = "是不兼容版本的任务提示插件 Questie和 QuestieComms 无法使用！",
-        ["zhTW"] = "是不相容版本的任務位置提示插件 Questie，QuestieComms 無法使用！",
+        ["ptBR"] = "possui uma versão incompatível de DeV’s Quest Tracker, o QuestieComms não funcionará!",
+        ["ruRU"] = "имеет несовместимую версию DeV’s Quest Tracker, QuestieComms работать не будет!",
+        ["zhCN"] = "是不兼容版本的任务提示插件 DeV’s Quest Tracker和 QuestieComms 无法使用！",
+        ["zhTW"] = "是不相容版本的任務位置提示插件 DeV’s Quest Tracker，QuestieComms 無法使用！",
     },
 }
 

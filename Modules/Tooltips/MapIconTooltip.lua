@@ -238,7 +238,9 @@ function MapIconTooltip.ShowOnTooltip(self, Tooltip, owner, icons)
                     _MapIconTooltip:AddTooltipsForQuest(icon, tip, quest, usedText)
                 end
             elseif iconData.ManualTooltipData then
-                manualOrder[iconData.ManualTooltipData.Title] = iconData.ManualTooltipData
+                local title = iconData.ManualTooltipData.Title
+                if icon.serviceFloorHint then title = title .. "|n|cffffd980" .. icon.serviceFloorHint .. "|r" end
+                manualOrder[title] = iconData.ManualTooltipData
             end
         end
     end
@@ -246,7 +248,8 @@ function MapIconTooltip.ShowOnTooltip(self, Tooltip, owner, icons)
     -- Collect the entries of the icons shown on the hovered icon's map.
     if self.miniMapIcon then
         for icon, _ in pairs(HBDPins.activeMinimapPins) do
-            handleMapIcon(icon)
+            -- These pins provide their own tooltip and have no quest spawn data.
+            if not icon.activeQuestBadge and not icon.flightMasterMini then handleMapIcon(icon) end
         end
     else
         for pin in HBDPins.worldmapProvider:GetMap():EnumeratePinsByTemplate(HBDPins.worldmapPinTemplate) do
@@ -322,6 +325,10 @@ function MapIconTooltip.ShowOnTooltip(self, Tooltip, owner, icons)
         local haveGiver = false -- hack
         local firstLine = true;
         local tooltipRows = TooltipLayout:CreateRows()
+        local owner = self._owner
+        if owner and owner.serviceFloorHint and not owner.isManualIcon then
+            tooltipRows:AddLine(owner.serviceFloorHint, 1, 0.85, 0.5)
+        end
 
         -- tooltips for quest icons on the map
         -- Givers by name, each with its quests by level. The entries were collected into tables, which

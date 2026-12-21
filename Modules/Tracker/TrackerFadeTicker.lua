@@ -7,6 +7,8 @@ local TrackerFadeTicker = QuestieLoader:CreateModule("TrackerFadeTicker")
 local TrackerUtils = QuestieLoader:ImportModule("TrackerUtils")
 ---@type TrackerLinePool
 local TrackerLinePool = QuestieLoader:ImportModule("TrackerLinePool")
+---@type TrackerCategoryDrag
+local TrackerCategoryDrag = QuestieLoader:ImportModule("TrackerCategoryDrag")
 
 local fadeTicker
 local fadeTickerDirection
@@ -129,8 +131,17 @@ function TrackerFadeTicker.Unfade()
 end
 
 function TrackerFadeTicker.Fade()
+    if TrackerCategoryDrag.IsActive and TrackerCategoryDrag.IsActive() then return end
     if TrackerUtils.HasQuest() then
         fadeTickerDirection = false
         TrackerFadeTicker.Start()
+    end
+end
+
+function TrackerFadeTicker.RefreshHover()
+    if trackerBaseFrame and trackerBaseFrame:IsVisible() and trackerBaseFrame:IsMouseOver() then
+        TrackerFadeTicker.Unfade()
+    else
+        TrackerFadeTicker.Fade()
     end
 end

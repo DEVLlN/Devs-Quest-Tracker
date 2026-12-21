@@ -894,7 +894,9 @@ function QuestieLib.GetQuestIcon(quest)
     if quest.requiredLevel > QuestiePlayer.GetPlayerLevel() then
         return Questie.ICON_TYPE_AVAILABLE_GRAY
     end
-    if quest.IsRepeatable then
+    -- Some recurring quests only carry a reset flag, without the repeatable bit.
+    if quest.IsRepeatable or (Questie.IsForever and (QuestieDB.IsDailyQuest(quest.Id)
+        or QuestieDB.IsWeeklyQuest(quest.Id) or QuestieDB.IsMonthlyQuest(quest.Id))) then
         return Questie.ICON_TYPE_REPEATABLE
     end
     if QuestieDB.IsTrivial(quest.level) then

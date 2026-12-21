@@ -322,6 +322,14 @@ function Questie.SetIcons()
         end
     end
 
+    -- Undo only Beta 23 replacements of the six saved objective defaults.
+    if profile.ICON_SLAY == "Interface\\Icons\\INV_Sword_04" then profile.ICON_SLAY = Questie.icons["slay"] end
+    if profile.ICON_LOOT == "Interface\\Icons\\INV_Misc_Bag_10" then profile.ICON_LOOT = Questie.icons["loot"] end
+    if profile.ICON_TALK == "Interface\\GossipFrame\\GossipGossipIcon" then profile.ICON_TALK = Questie.icons["talk"] end
+    if profile.ICON_OBJECT == "Interface\\Icons\\INV_Misc_Gear_01" then profile.ICON_OBJECT = Questie.icons["object"] end
+    if profile.ICON_EVENT == "Interface\\Icons\\INV_Misc_Spyglass_03" then profile.ICON_EVENT = Questie.icons["event"] end
+    if profile.ICON_INTERACT == "Interface\\Icons\\INV_Misc_Key_01" then profile.ICON_INTERACT = Questie.icons["interact"] end
+
     Questie.usedIcons[Questie.ICON_TYPE_SLAY] = Questie.db.profile.ICON_SLAY or Questie.icons["slay"]
     Questie.usedIcons[Questie.ICON_TYPE_LOOT] = Questie.db.profile.ICON_LOOT or Questie.icons["loot"]
     Questie.usedIcons[Questie.ICON_TYPE_EVENT] = Questie.db.profile.ICON_EVENT or Questie.icons["event"]

@@ -1,5 +1,6 @@
 ---@type QuestiePopup
 local Popup = QuestieLoader:ImportModule("QuestiePopup")
+local _, addon = ...
 
 ---@class QuestieFrame
 local QuestieFrame = QuestieLoader:CreateModule("QuestieFrame")
@@ -188,6 +189,9 @@ function _QuestieFrame.SetVertexColor(self, r, g, b, a)
     self.g = g or 1
     self.b = b or 1
     self.a = a or 1
+    if self.minimapBadge then self.minimapBadge:SetAlpha(self.a) end
+    if self.minimapOverlay then self.minimapOverlay:SetAlpha(self.a) end
+    if self.serviceArrow then self.serviceArrow:SetAlpha(self.a) end
 end
 
 -- Right clicks fall through to the map, so Blizzard zooms out/pings securely without causing taints.
@@ -217,8 +221,12 @@ function _QuestieFrame.OnClick(self, button)
     local uiMapId = self.UiMapID
 
     if uiMapId and WorldMapFrame:IsShown() and (not IsModifierKeyDown()) and (not self.miniMapIcon) then
-        if button == "LeftButton" and uiMapId ~= WorldMapFrame:GetMapID() then
-            QuestieCompat.OpenWorldMap(uiMapId)
+        if button == "LeftButton" then
+            local icons = addon and addon.MapIcons
+            local centered = icons and icons.ActivateQuestie(self)
+            if not centered and uiMapId ~= WorldMapFrame:GetMapID() then
+                QuestieCompat.OpenWorldMap(uiMapId)
+            end
         end
     else
         -- This will work in either the WorldMapFrame or the MiniMapFrame as long as there is an icon
@@ -253,7 +261,7 @@ function _QuestieFrame.OnClick(self, button)
         end
 
         -- Add waypoint
-        Questie.db.char._tom_waypoint = add and TomTom:AddWaypoint(uiMapId, x, y, {title = title, crazy = true, from = "Questie"})
+        Questie.db.char._tom_waypoint = add and TomTom:AddWaypoint(uiMapId, x, y, {title = title, crazy = true, from = "DevsQuestTracker"})
     end
 end
 
@@ -300,30 +308,52 @@ end
 ---@param self IconFrame
 function _QuestieFrame.UpdateTexture(self, texture)
     --Different settings depending on noteType
-    local globalScale
     local objectiveColor
     local alpha
 
     if (self.miniMapIcon) then
-        globalScale = Questie.db.profile.globalMiniMapScale;
         objectiveColor = Questie.db.profile.questMinimapObjectiveColors;
         alpha = 0;
     else
-        globalScale = Questie.db.profile.globalScale;
         objectiveColor = Questie.db.profile.questObjectiveColors;
         alpha = 1;
     end
 
-    self.texture:SetTexture(texture)
-    --self.data.Icon = texture;
+    local style = addon and addon.QuestPinStyle
+    local useBadge = style and not self.isManualIcon and (not self.miniMapIcon or self.data.Type == "complete")
+    local worldBadge = useBadge and not self.miniMapIcon
+    if style then style.ApplyQuestie(self, useBadge) end
+    -- Minimap distance fading changes only the glyph's vertex alpha.
+    self.texture.minimapBadge = self.miniMapIcon and useBadge and self.questBadge or nil
+    if self.questBadge and not self.texture.minimapBadge then self.questBadge:SetAlpha(1) end
+    self.mapBadgeSize = worldBadge and style.badge.size or nil
+    self.fixedMapBadgeSize = worldBadge and style.FixedWorldSize(self.data.Type) or nil
+    -- Match the stitched turn-in badge without changing minimap or filter IDs.
+    if style and self.data.Type == "available" then
+        texture = style.OfferTexture(self.data.Icon, texture)
+    end
+    if worldBadge and self.data.Type == "complete" then
+        addon.MapStitch.Look(self.texture, style.complete)
+        self.worldTurninGlyph = true
+    else
+        self.texture:SetTexture(texture)
+        if self.worldTurninGlyph then
+            self.texture:SetTexCoord(0, 1, 0, 1)
+            self.worldTurninGlyph = nil
+        end
+    end
     local colors = {1, 1, 1}
 
+    self.overlayTexture:SetTexture()
+    if self.texture.minimapOverlay then self.texture.minimapOverlay:SetAlpha(1) end
+    self.texture.minimapOverlay = nil
     if self.data.StarterType then
         if self.data.StarterType == "itemFromMonster" or self.data.StarterType == "itemFromObject" then
             self.overlayTexture:SetTexture("Interface/AddOns/DevsQuestTracker/Icons/loot_overlay.png")
         elseif self.data.StarterType == "Object" then
             self.overlayTexture:SetTexture("Interface/AddOns/DevsQuestTracker/Icons/object_overlay.png")
         end
+        if self.miniMapIcon then self.texture.minimapOverlay = self.overlayTexture end
         self.overlayTexture:Show()
     else
         self.overlayTexture:Hide()
@@ -340,17 +370,16 @@ function _QuestieFrame.UpdateTexture(self, texture)
         self.overlayTexture:SetTexture()
     end]] -- need to see why followup quest from object has no cogwheel anymore
 
-    if self.data.IconColor ~= nil and objectiveColor then
+    if self.data.Type ~= "available" and self.data.IconColor ~= nil and objectiveColor then
         colors = self.data.IconColor
     end
     self.texture:SetVertexColor(colors[1], colors[2], colors[3], alpha);
 
-    if self.data.IconScale then
-        local scale = 16 * ((self.data:GetIconScale() or 1) * (globalScale or 0.7));
-        self:SetSize(scale, scale)
-    else
-        self:SetSize(16, 16)
-    end
+    if style then style.UpdateOffer(self, useBadge and self.data.Type == "available") end
+
+    if self.data.GetIconScale then self.data.IconScale = self.data:GetIconScale() end
+    local size = QuestieMap.utils.GetIconSize(self)
+    self:SetSize(size, size)
 
     -- Party member objectives (ones the local player does not need) are dimmed so they are
     -- visually distinct from the player's own quest icons. Frame alpha composes with the
@@ -375,6 +404,7 @@ function _QuestieFrame.Unload(self)
 
     self:SetScript("OnShow", nil)
     self:SetScript("OnHide", nil)
+    if self.ReleaseServiceFloor then self:ReleaseServiceFloor() end
     self.isManualIcon = false
 
     -- Reset questIdFrames so they won't be toggled again
@@ -399,6 +429,13 @@ function _QuestieFrame.Unload(self)
     QuestieDBMIntegration:UnregisterHudQuestIcon(tostring(self))
 
     self.texture:SetVertexColor(1, 1, 1, 1)
+    if self.insetInventoryArt or self.worldTurninGlyph then
+        self.worldTurninGlyph = nil
+        self.texture:SetTexCoord(0, 1, 0, 1)
+        self.insetInventoryArt = nil
+    end
+    self.texture.minimapOverlay = nil
+    self.texture.minimapBadge = nil
     self.miniMapIcon = nil;
 
     -- Release the patrol paths this icon owns.
@@ -409,6 +446,13 @@ function _QuestieFrame.Unload(self)
     self:Hide()
     self.glowTexture:Hide()
     self.overlayTexture:Hide()
+    local style = addon and addon.QuestPinStyle
+    if style and self.questBadge then
+        style.UpdateOffer(self, false)
+        style.ApplyQuestie(self, false)
+    end
+    self.fixedMapBadgeSize = nil
+    self.mapBadgeSize = nil
     self.data = nil -- Just to be safe
     self.x = nil
     self.y = nil
@@ -458,6 +502,7 @@ function _QuestieFrame.FakeHide(self)
             self.shouldBeShowing = false;
         end
         self.hidden = true
+        HBDPins.QueueStarterRefresh(self)
         QuestieWaypoints.OwnerChanged(self)
     end
 end
@@ -474,6 +519,7 @@ function _QuestieFrame.FakeShow(self)
         if self.shouldBeShowing then
             self:Show();
         end
+        HBDPins.QueueStarterRefresh(self)
         QuestieWaypoints.OwnerChanged(self)
     end
 end
@@ -484,8 +530,22 @@ end
 function _QuestieFrame.ShouldBeHidden(self)
     local profile = Questie.db.profile
     local data = self.data
+    local icons = addon and addon.MapIcons
+    if icons then
+        if not icons.QuestCategoryVisible(data.Icon, self.miniMapIcon) then return true end
+    else
+        local choices = self.miniMapIcon and profile.questMinimapVisibility or not self.miniMapIcon and profile.questMapVisibility
+        if choices and choices[data.Icon] == false then return true end
+    end
     local iconType = data.Type -- v6.5.1 values: available, complete, manual, monster, object, item, event. This function is not called with manual.
     local questId = data.Id
+    local surface = self.miniMapIcon and "mini" or "world"
+    if iconType == "available" then
+        if profile.showAvailableQuestsHiddenOn == surface then return true end
+    elseif iconType ~= "complete" and (data.ObjectiveData or iconType == "monster" or iconType == "object"
+        or iconType == "event" or iconType == "item" or iconType == "talk" or iconType == "interact") then
+        if not profile.enableObjectives or profile.enableObjectivesHiddenOn == surface then return true end
+    end
 
     local IsSoD = Questie.IsSoD
 
@@ -501,8 +561,8 @@ function _QuestieFrame.ShouldBeHidden(self)
     if (not profile.enabled) -- all quest icons disabled
         or ((not profile.enableMapIcons) and (not self.miniMapIcon))
         or ((not profile.enableMiniMapIcons) and (self.miniMapIcon))
-        or ((not profile.enableTurnins) and iconType == "complete")
-        or ((not profile.enableObjectives) and (iconType == "monster" or iconType == "object" or iconType == "event" or iconType == "item"))
+        or (iconType == "complete" and ((self.miniMapIcon and profile.enableMinimapTurnins == false)
+            or (not self.miniMapIcon and not profile.enableTurnins)))
         or (profile.hideUnexploredMapIcons and not QuestieMap.utils.IsExplored(self.UiMapID, self.x, self.y)) -- Hides unexplored map icons
         or (profile.hideUntrackedQuestsMapIcons and iconType ~= "available" and not QuestieQuest:ShouldShowQuestNotes(questId)) -- Hides untracked map icons
         or (data.ObjectiveData and data.ObjectiveData.HideIcons)

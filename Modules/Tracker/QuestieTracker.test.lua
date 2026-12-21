@@ -460,8 +460,10 @@ describe("QuestieTracker", function()
                 assert.is_true(Questie.db.char.PinnedQuests[91741])
 
                 menus.MENU_QUEST_LOG_POPUP_DETAIL_FRAME(owner, root)
-                assert.equal("Unpin from Tracker", createButton.calls[2].vals[2])
-                createButton.calls[2].vals[3]()
+                assert.equal("View quest chain", createButton.calls[2].vals[2])
+                assert.equal("Unpin from Tracker", createButton.calls[3].vals[2])
+                assert.equal("View quest chain", createButton.calls[4].vals[2])
+                createButton.calls[3].vals[3]()
                 assert.is_nil(Questie.db.char.PinnedQuests[91741])
                 assert.is_true(QuestieTracker.IsTrackedByQuestie(91741))
             end)
@@ -715,7 +717,11 @@ describe("QuestieTracker", function()
             AchievementSection = QuestieLoader:ImportModule("AchievementSection")
             AchievementSection.Draw = spy.new(function() table.insert(drawnSections, "achievements") end)
             QuestSection = QuestieLoader:ImportModule("QuestSection")
-            QuestSection.Draw = spy.new(function() table.insert(drawnSections, "quests") end)
+            QuestSection.DrawOrdered = spy.new(function(_, _, _, _, beforeRegular)
+                if beforeRegular then beforeRegular() end
+                table.insert(drawnSections, "quests")
+            end)
+            TrackerUtils.RefreshAutoQuestZone = function() return false end
             QuestSection.HasVisibleQuestItems = function() return false end
             drawnSections = {}
             QuestieLoader:ImportModule("TrackerFadeTicker").Initialize = function() end
@@ -756,7 +762,7 @@ describe("QuestieTracker", function()
 
             QuestieTracker:Update()
 
-            assert.spy(QuestSection.Draw).was.called(1)
+            assert.spy(QuestSection.DrawOrdered).was.called(1)
             assert.spy(RecipeSection.Draw).was.called(1)
             assert.spy(ScenarioSection.Draw).was.not_called()
             assert.spy(AchievementSection.Draw).was.not_called()
@@ -815,7 +821,7 @@ describe("QuestieTracker", function()
             QuestieTracker:Update()
 
             assert.spy(ScenarioSection.Draw).was.called_with(false)
-            assert.spy(QuestSection.Draw).was.not_called()
+            assert.spy(QuestSection.DrawOrdered).was.not_called()
             assert.spy(RecipeSection.Draw).was.not_called()
         end)
 
@@ -827,7 +833,7 @@ describe("QuestieTracker", function()
             QuestieTracker:Update()
 
             assert.spy(ScenarioSection.Draw).was.called_with(true)
-            assert.spy(QuestSection.Draw).was.not_called()
+            assert.spy(QuestSection.DrawOrdered).was.not_called()
             assert.spy(RecipeSection.Draw).was.not_called()
         end)
 
@@ -870,14 +876,13 @@ describe("QuestieTracker", function()
             QuestieTracker:Update()
             startup()
             QuestieTracker.UpdateFormatting = spy.new(function() end)
-            QuestSection.Draw:clear()
+            QuestSection.DrawOrdered:clear()
             pool.ResetButtonsForChange = spy.new(function() end)
             pool.ResetLinesForChange = spy.new(function() end)
             inCombat = true
 
             assert.is_true(QuestieTracker.TryRedrawCombatCategories())
-            assert.spy(QuestSection.Draw).was.called_with(pins, details, "pinned")
-            assert.spy(QuestSection.Draw).was.called_with(ids, details)
+            assert.spy(QuestSection.DrawOrdered).was.called_with(ids, details, pins, nil, nil)
             assert.spy(QuestieTracker.UpdateFormatting).was.called_with(QuestieTracker, true)
             assert.spy(pool.ResetLinesForChange).was.called_with(true)
             assert.spy(pool.ResetButtonsForChange).was.not_called()
@@ -888,8 +893,7 @@ describe("QuestieTracker", function()
             TrackerUtils.GetSortedQuestIds = function() return {}, updatedDetails, pins, completedIds end
             revision = revision + 1
             assert.is_true(QuestieTracker.TryRedrawCombatCategories(true, true))
-            assert.are.same({pins, updatedDetails, "pinned"}, QuestSection.Draw.calls[3].vals)
-            assert.are.same({completedIds, updatedDetails, "completed"}, QuestSection.Draw.calls[4].vals)
+            assert.spy(QuestSection.DrawOrdered).was.called_with({}, updatedDetails, pins, completedIds, nil)
             assert.spy(pool.ResetButtonsForChange).was.not_called()
             assert.is_false(QuestieTracker.TryRedrawCombatCategories(true, true))
 
@@ -901,7 +905,7 @@ describe("QuestieTracker", function()
             pool.CanRedrawInCombat = function() return true end
             Questie.db.profile.trackerCombatCategoryToggles = false
             assert.is_false(QuestieTracker.TryRedrawCombatCategories())
-            assert.spy(QuestSection.Draw).was.called(5)
+            assert.spy(QuestSection.DrawOrdered).was.called(2)
         end)
 
         describe("quest-log checks", function()
@@ -927,6 +931,22 @@ describe("QuestieTracker", function()
 
                 assert.spy(TrackerData.Refresh).was.called(2)
                 assert.are.equal(1, layouts)
+            end)
+
+            it("defers quest-log and explicit redraws during a category drag", function()
+                local drag = QuestieLoader:ImportModule("TrackerCategoryDrag")
+                local original = drag.DeferLayout
+                drag.DeferLayout = spy.new(function() return true end)
+                revision = 1
+                now = 2
+                QuestieTracker:Update(true)
+                QuestieTracker:Update()
+                assert.spy(drag.DeferLayout).was.called(2)
+                assert.are.equal(1, layouts)
+
+                drag.DeferLayout = original
+                QuestieTracker:Update()
+                assert.are.equal(2, layouts)
             end)
 
             it("lays out when quest data changed since the last layout", function()

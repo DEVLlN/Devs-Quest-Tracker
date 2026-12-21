@@ -343,7 +343,7 @@ QuestieInit.Stages[3] = function() -- run as a coroutine
         C_Timer.After(2, function()
             print("|cffff0000-----------------------------|r")
             Questie:Print("|cffff0000" ..
-                l10n("The AQ War Effort quests are shown for you. If your server is done you can hide those quests in the Icons settings of Questie!") .. "|r");
+                l10n("The AQ War Effort quests are shown for you. If your server is done you can hide those quests in the Icons settings of DeV’s Quest Tracker!") .. "|r");
             print("|cffff0000-----------------------------|r")
         end)
     end

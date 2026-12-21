@@ -24,7 +24,8 @@
 ## Category-zhTW: 任務
 ## Version: 12.15.0-dev.3
 ## X-QuestieDB-Contract: 4
-## OptionalDeps: QuestieDB, QuestieTrace, Ace3, CallbackHandler-1.0, HereBeDragons, Krowi_WorldMapButtons, LibDataBroker-1.1, LibDBIcon-1.0, LibSharedMedia-3.0, LibStub
+## RequiredDeps: QuestieDB
+## OptionalDeps: QuestieTrace, Ace3, CallbackHandler-1.0, HereBeDragons, Krowi_WorldMapButtons, LibDataBroker-1.1, LibDBIcon-1.0, LibSharedMedia-3.0, LibStub
 ## LoadSavedVariablesFirst: 1
 ## SavedVariables: QuestieConfig, QuestieProfilerEnabled
 ## SavedVariablesPerCharacter: QuestieConfigCharacter
@@ -262,6 +263,7 @@ Modules\Tracker\TrackerLayout.lua
 Modules\Tracker\Sections\RecipeSection.lua
 Modules\Tracker\Sections\ScenarioSection.lua
 Modules\Tracker\Sections\AchievementSection.lua
+Modules\Tracker\TrackerCategoryOrder.lua
 Modules\Tracker\Sections\QuestSection.lua
 Modules\Tracker\QuestieTracker.lua
 Modules\Tracker\QuestAcceptOrder.lua
@@ -301,7 +303,6 @@ Modules\QuestieSlash.lua
 Modules\Options\QuestieOptionsDefaults.lua
 Modules\Options\QuestieOptionsControls.lua
 Modules\Options\QuestieOptionsLayout.lua
-Modules\Options\QuestieOptionsWindow.lua
 Modules\Options\QuestieOptionsEngine.lua
 Modules\Options\QuestieOptionsUtils.lua
 Modules\Options\NativeOptions\NativeOptionsAdvanced.lua

@@ -16,6 +16,8 @@ local TrackerHeaderFrame = QuestieLoader:ImportModule("TrackerHeaderFrame")
 local TrackerQuestFrame = QuestieLoader:ImportModule("TrackerQuestFrame")
 ---@type TrackerLinePool
 local TrackerLinePool = QuestieLoader:ImportModule("TrackerLinePool")
+---@type TrackerCategoryDrag
+local TrackerCategoryDrag = QuestieLoader:ImportModule("TrackerCategoryDrag")
 ---@type TrackerLayout
 local TrackerLayout = QuestieLoader:ImportModule("TrackerLayout")
 ---@type RecipeSection
@@ -839,7 +841,7 @@ function QuestieTracker.ToggleTracker()
 end
 
 function QuestieTracker.SetupKeybinding()
-    _G.BINDING_NAME_QUESTIE_TOGGLE_TRACKER = l10n("Toggle Questie Tracker")
+    _G.BINDING_NAME_QUESTIE_TOGGLE_TRACKER = l10n("Toggle DeV’s Quest Tracker Tracker")
 end
 
 -- TrackerData revision shown by the last completed layout. Nil makes the next quest-log check lay out.
@@ -847,22 +849,12 @@ local layoutRevision
 local combatCategoryLayout
 
 local function _DrawQuestSections(sortedQuestIds, questDetails, pinnedQuestIds, completedQuestIds)
-    if pinnedQuestIds and #pinnedQuestIds > 0 then
-        QuestSection.Draw(pinnedQuestIds, questDetails, "pinned")
-    end
-    if completedQuestIds and #completedQuestIds > 0 then
-        QuestSection.Draw(completedQuestIds, questDetails, "completed")
-    end
-
     local showAchievements = Expansions.Current >= Expansions.Wotlk
-    if Questie.db.profile.listAchievementsFirst and showAchievements then
+    local achievementsFirst = showAchievements and Questie.db.profile.listAchievementsFirst
+    QuestSection.DrawOrdered(sortedQuestIds, questDetails, pinnedQuestIds, completedQuestIds,
+        achievementsFirst and AchievementSection.Draw or nil)
+    if showAchievements and not achievementsFirst then
         AchievementSection.Draw()
-        QuestSection.Draw(sortedQuestIds, questDetails)
-    else
-        QuestSection.Draw(sortedQuestIds, questDetails)
-        if showAchievements then
-            AchievementSection.Draw()
-        end
     end
     RecipeSection.Draw()
 end
@@ -968,6 +960,9 @@ function QuestieTracker:Update(onlyIfChanged)
     else
         Questie.Debug(Questie.DEBUG_DEVELOP, "[QuestieTracker:Update]")
     end
+
+    -- Keep the pooled rows and their anchors stable until the category drag ends.
+    if TrackerCategoryDrag.DeferLayout and TrackerCategoryDrag.DeferLayout() then return end
 
     -- Refresh once before any layout/visibility reads. Sorting and formatting consume this same snapshot.
     TrackerData.Refresh()
@@ -1395,6 +1390,9 @@ local function _AddQuestLogPinOption(owner, rootDescription)
             QuestieTracker.SetQuestPinned(questId, shouldPin)
         end)
     end)
+    if Questie.IsForever then
+        rootDescription:CreateButton("View quest chain", function() TrackerUtils.ShowChain(questId) end)
+    end
 end
 
 local function _SyncRemovedQuestWatch(questId, removalConfirmed)

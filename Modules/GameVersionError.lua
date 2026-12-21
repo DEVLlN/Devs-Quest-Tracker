@@ -5,13 +5,13 @@ local l10n = QuestieLoader:ImportModule("l10n")
 
 -- StaticPopup has very limited width, so text is split to many lines.
 local msg = {
-    l10n("You're trying to use Questie addon"),
+    l10n("You're trying to use DeV’s Quest Tracker addon"),
     l10n("on an unsupported WoW game client!"),
 
     l10n("WoW \"retail\" and private servers"),
     l10n("are not supported."),
 
-    l10n("Questie only supports"),
+    l10n("DeV’s Quest Tracker only supports"),
     l10n("WoW Classic (Era/Cataclysm)!"),
 }
 

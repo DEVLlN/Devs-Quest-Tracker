@@ -5,7 +5,7 @@ describe("RecipeSection", function()
     local RecipeSection
     local TrackerLinePool, TrackerLayout, TrackerRecipes
 
-    local recipes, texts, recipeTargets
+    local recipes, texts, recipeTargets, reagentTargets
 
     local function _FakeLine()
         local label = {
@@ -24,7 +24,10 @@ describe("RecipeSection", function()
             criteriaMark = button,
             playButton = button,
             questFocus = button,
-            SetRecipe = function(_, recipe) recipeTargets[#recipeTargets + 1] = recipe end,
+            SetRecipe = function(_, recipe, reagent)
+                recipeTargets[#recipeTargets + 1] = recipe
+                reagentTargets[#recipeTargets] = reagent
+            end,
         }
         setmetatable(line, {__index = function() return function() end end})
         return line
@@ -34,6 +37,7 @@ describe("RecipeSection", function()
         recipes = {}
         texts = {}
         recipeTargets = {}
+        reagentTargets = {}
         Questie.db.char.collapsedZones = {}
         Questie.db.char.minAllQuestsInZone = {}
         Questie.db.profile.trackerQuestPadding = 2
@@ -43,7 +47,10 @@ describe("RecipeSection", function()
         TrackerRecipes.GetTrackedRecipes = function() return recipes end
 
         TrackerLayout = QuestieLoader:ImportModule("TrackerLayout")
-        TrackerLayout.GetMargins = function() return {left = 14, right = 30, quest = 20, objective = 30, itemButtonSize = 24, buttonSize = 15, playButtonRight = 13, playButtonSize = 17} end
+        TrackerLayout.GetMargins = function()
+            return {left = 14, right = 30, quest = 20, objective = 30, itemButtonSize = 24,
+                buttonSize = 15, playButtonRight = 13, playButtonSize = 17, focusButtonRight = 9, focusButtonSize = 15}
+        end
         TrackerLayout.UpdateWidth = function() end
         TrackerLayout.GetBaseFrameWidth = function() return 200 end
         TrackerLayout.TrackLineWidth = function() end
@@ -77,6 +84,8 @@ describe("RecipeSection", function()
         assert.are_same("|cFFFFFF00Charred Wolf Meat|r", texts[2])
         assert.is_truthy(texts[3]:find("Stringy Wolf Meat: 1/2", 1, true))
         assert.are_same({recipes[1], recipes[1]}, recipeTargets)
+        assert.is_nil(reagentTargets[1])
+        assert.are_same(recipes[1].Reagents[1], reagentTargets[2])
     end)
 
     it("should target the lines of each recipe at that recipe", function()

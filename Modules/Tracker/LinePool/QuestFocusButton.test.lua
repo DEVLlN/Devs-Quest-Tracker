@@ -14,6 +14,7 @@ describe("QuestFocusButton", function()
     ---@type QuestieCombatQueue
     local QuestieCombatQueue
 
+    local addon
     local canFocusQuest
     local enrichedQuest
     local quest
@@ -55,7 +56,8 @@ describe("QuestFocusButton", function()
         QuestieCompat.SetSuperTrackedQuestID = spy.new(function() end)
         QuestieCompat.ClearSuperTrackedQuest = spy.new(function() end)
 
-        dofile("Modules/Tracker/LinePool/QuestFocusButton.lua")
+        addon = {}
+        assert(loadfile("Modules/Tracker/LinePool/QuestFocusButton.lua"))("DevsQuestTracker", addon)
         QuestFocusButton = QuestieLoader:ImportModule("QuestFocusButton")
     end)
 
@@ -103,6 +105,41 @@ describe("QuestFocusButton", function()
 
             assert.are_same(15, button:GetWidth())
             assert.are_same(15, button:GetHeight())
+        end)
+
+        it("uses the map turn-in glyph and clears it when the row is reused", function()
+            local glyph
+            addon.MapStitch = {Look = function(region, look)
+                if look == addon.QuestPinStyle.complete then glyph = region end
+                region.look = look
+            end}
+            assert(loadfile("BetterMap/Map/QuestPinStyle.lua"))("DevsQuestTracker", addon)
+            local button = QuestFocusButton.New(1, CreateFrame("Button"))
+            local normal, highlight = {}, {}
+            function normal:SetTexCoord(...) self.coords = {...} end
+            highlight.SetTexCoord = normal.SetTexCoord
+            function button:GetNormalTexture() return normal end
+            function button:GetHighlightTexture() return highlight end
+            function button:CreateTexture()
+                return {
+                    SetPoint = function() end,
+                    Show = function(self) self.shown = true end,
+                    Hide = function(self) self.shown = false end,
+                    SetSize = function(self, width) self.width = width end,
+                }
+            end
+            button:SetSize(27, 27)
+            button:SetQuest(quest, true)
+            assert.equal(addon.QuestPinStyle.badge, button:GetNormalTexture().look)
+            assert.equal(20, glyph.width)
+            assert.is_true(glyph.shown)
+            Questie.db.char.TrackerFocus = quest.Id
+            button:SetQuest(quest, true)
+            assert.equal(addon.QuestPinStyle.focused, button:GetNormalTexture().look)
+            button:SetQuest(quest, false)
+            assert.is_false(glyph.shown)
+            assert.same({0, 1, 0, 1}, normal.coords)
+            assert.same(normal.coords, highlight.coords)
         end)
 
         it("should show the complete icon for a completed quest", function()

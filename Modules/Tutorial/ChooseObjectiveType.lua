@@ -45,7 +45,7 @@ function Tutorial.CreateChooseObjectiveTypeFrame()
     CreateFrame("Frame", nil, baseFrame, "DialogBorderDarkTemplate")
 
     local titleText = baseFrame:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
-    titleText:SetText(l10n("Welcome to Questie"))
+    titleText:SetText(l10n("Welcome to DeV’s Quest Tracker"))
     titleText:SetPoint("TOP", 0, -24)
 
     local customText = baseFrame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
@@ -73,7 +73,7 @@ function Tutorial.CreateChooseObjectiveTypeFrame()
     onlyBlizzardImage:SetPoint("TOPRIGHT", -30, -112)
 
     local acceptOnlyQuestieButton = CreateFrame("Button", nil, baseFrame, "UIPanelButtonTemplate")
-    acceptOnlyQuestieButton:SetText(l10n("Questie Objectives"))
+    acceptOnlyQuestieButton:SetText(l10n("DeV’s Quest Tracker Objectives"))
     acceptOnlyQuestieButton:SetSize(180, 28)
     acceptOnlyQuestieButton:SetPoint("TOP", onlyQuestieImage, "BOTTOM", 0, -16)
     acceptOnlyQuestieButton:SetScript("OnClick", function()

@@ -575,6 +575,56 @@ describe("AvailableQuests", function()
                 "- Please report this on Github or Discord!")
         end)
 
+        describe("nearby quest offers", function()
+            local originalDrawWorldIcon, originalGetQuestIcon, originalGetSpawnDistance, originalRegisterTooltip
+            local drawn
+
+            before_each(function()
+                originalDrawWorldIcon = QuestieMap.DrawWorldIcon
+                originalGetQuestIcon = QuestieLib.GetQuestIcon
+                originalGetSpawnDistance = QuestieLib.GetSpawnDistance
+                originalRegisterTooltip = QuestieTooltips.RegisterQuestStartTooltip
+                drawn = {}
+                QuestieMap.DrawWorldIcon = function(_, data, zone, x, y)
+                    drawn[#drawn + 1] = {data.Id, zone, x, y}
+                    return {}
+                end
+                QuestieLib.GetQuestIcon = function() return 6 end
+                QuestieLib.GetSpawnDistance = function(a, b)
+                    return math.sqrt(((a[1] - b[1]) * 1.5)^2 + (a[2] - b[2])^2)
+                end
+                QuestieTooltips.RegisterQuestStartTooltip = spy.new(function() return "WANTED" end)
+            end)
+
+            after_each(function()
+                QuestieMap.DrawWorldIcon = originalDrawWorldIcon
+                QuestieLib.GetQuestIcon = originalGetQuestIcon
+                QuestieLib.GetSpawnDistance = originalGetSpawnDistance
+                QuestieTooltips.RegisterQuestStartTooltip = originalRegisterTooltip
+            end)
+
+            it("draws one pin for nearby copies of a quest starter and keeps distant locations and other quests", function()
+                local objects = {
+                    [1763] = {id = 1763, name = "WANTED", spawns = {[267] = {{62.57, 20.66}}}},
+                    [556670] = {id = 556670, name = "WANTED", spawns = {[267] = {{62.63, 20.75}}}},
+                    [999] = {id = 999, name = "Other board", spawns = {[267] = {{63.1, 20.75}}}},
+                }
+                QuestieDB.GetObject = function(_, id) return objects[id] end
+
+                AvailableQuests.DrawAvailableQuest({Id = 566, Starts = {GameObject = {1763, 556670, 999}}})
+                AvailableQuests.DrawAvailableQuest({Id = 567, Starts = {GameObject = {556670}}})
+
+                assert.are.same({
+                    {566, 267, 62.57, 20.66},
+                    {566, 267, 63.1, 20.75},
+                    {567, 267, 62.63, 20.75},
+                }, drawn)
+                assert.spy(QuestieTooltips.RegisterQuestStartTooltip).was.called_with(
+                    QuestieTooltips, 566, "WANTED", 556670, "o_556670", "Object"
+                )
+            end)
+        end)
+
         it("should add a quest started by an NPC", function()
             _G.UnitGUID = function() return "Creature-0-0-0-0-" .. NPC_ID .. "-0" end
             QuestieDB.GetNPC = spy.new(function() return {id = NPC_ID, name = "Test NPC"} end)

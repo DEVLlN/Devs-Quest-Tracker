@@ -246,11 +246,16 @@ end
 ---@return boolean removed @True if any station category had to be hidden
 function ProfessionStations.HideUnlearned()
     local removed = false
-    local config = Questie.db.profile.townsfolkConfig
+    local profile = Questie.db.profile
+    local config = profile.townsfolkConfig
+    local world, minimap = profile.townsfolkMapVisibility, profile.townsfolkMinimapVisibility
     for townsfolkKey in pairs(ProfessionStations.stations) do
-        if config and config[townsfolkKey] and not ProfessionStations.IsStationAvailable(townsfolkKey) then
+        local tracked = (config and config[townsfolkKey]) or (world and world[townsfolkKey]) or (minimap and minimap[townsfolkKey])
+        if tracked and not ProfessionStations.IsStationAvailable(townsfolkKey) then
             ProfessionStations.HideAll(townsfolkKey)
-            config[townsfolkKey] = false
+            if config then config[townsfolkKey] = false end
+            if world then world[townsfolkKey] = false end
+            if minimap then minimap[townsfolkKey] = false end
             removed = true
         end
     end

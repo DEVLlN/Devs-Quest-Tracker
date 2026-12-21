@@ -47,6 +47,36 @@ describe("QuestieOptionsControls", function()
         end, "Unknown settings control type: toggle")
     end)
 
+    it("slides the reorder list rows and commits the final slot only on a drop inside the box", function()
+        local order = {"Completed", "Pinned", "Dungeon", "Zone"}
+        local values = {Completed = "Completed", Pinned = "Pinned", Dungeon = "Dungeon", Zone = "Zone"}
+        local cursorY = 190
+        _G.GetCursorPosition = function() return 20, cursorY end
+        local set = spy.new(function(newOrder) order = newOrder end)
+        local control = Create({type = "reorderList", get = function() return order end, set = set, options = values})
+        local box = control.widget
+        box.mouseOver = true
+        local first = box.rows[1]
+        first:GetScript("OnDragStart")(first)
+        cursorY = 142
+        box:GetScript("OnUpdate")(box, 0.065)
+        assert.are.equal(48, first.offset)
+        assert.are.equal(0, box.rows[2].offset)
+        assert.are.equal(30, box.rows[3].offset)
+        assert.spy(set).was.not_called()
+        first:GetScript("OnDragStop")(first)
+        assert.are.same({"Pinned", "Dungeon", "Completed", "Zone"}, order)
+        assert.are.equal("Pinned", box.rows[1].label:GetText())
+
+        cursorY = 190
+        first:GetScript("OnDragStart")(first)
+        cursorY = 100
+        box.mouseOver = false
+        first:GetScript("OnDragStop")(first)
+        assert.spy(set).was.called(1)
+        assert.are.equal(0, first.offset)
+    end)
+
     describe("enabled state", function()
         it("should treat a function returning nil as enabled, so options don't grey out on unset settings", function()
             local control = Create({type = "checkbox", enabled = function() return nil end})

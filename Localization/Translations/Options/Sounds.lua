@@ -206,17 +206,17 @@ local soundsOptionsLocales = {
         ["zhCN"] = "声道",
         ["zhTW"] = "聲道",
     },
-    ["The sound channel used for Questie's notification sounds."] = {
+    ["The sound channel used for DeV’s Quest Tracker's notification sounds."] = {
         ["enUS"] = true,
-        ["deDE"] = "Der Audio Kanal, um Questie Töne abzuspielen.",
-        ["esES"] = "El canal de sonido usado para los sonidos de notificación de Questie.",
-        ["esMX"] = "El canal de sonido usado para los sonidos de notificación de Questie.",
-        ["frFR"] = "Le canal audio utilisé pour les sons de notification de Questie.",
-        ["koKR"] = "Questie 알림음에 사용되는 사운드 채널입니다.",
-        ["ptBR"] = "O canal de som usado para os sons de notificação do Questie.",
-        ["ruRU"] = "Звуковой канал, используемый для уведомлений Questie",
-        ["zhCN"] = "用于Questie通知音效的声道",
-        ["zhTW"] = "Questie 通知音效所使用的聲道",
+        ["deDE"] = "Der Audio Kanal, um DeV’s Quest Tracker Töne abzuspielen.",
+        ["esES"] = "El canal de sonido usado para los sonidos de notificación de DeV’s Quest Tracker.",
+        ["esMX"] = "El canal de sonido usado para los sonidos de notificación de DeV’s Quest Tracker.",
+        ["frFR"] = "Le canal audio utilisé pour les sons de notification de DeV’s Quest Tracker.",
+        ["koKR"] = "DeV’s Quest Tracker 알림음에 사용되는 사운드 채널입니다.",
+        ["ptBR"] = "O canal de som usado para os sons de notificação do DeV’s Quest Tracker.",
+        ["ruRU"] = "Звуковой канал, используемый для уведомлений DeV’s Quest Tracker",
+        ["zhCN"] = "用于DeV’s Quest Tracker通知音效的声道",
+        ["zhTW"] = "DeV’s Quest Tracker 通知音效所使用的聲道",
     },
 }
 

@@ -24,12 +24,15 @@ describe("TrackerLine untrack click", function()
             IsShiftKeyDown = _G.IsShiftKeyDown,
             IsControlKeyDown = _G.IsControlKeyDown,
             IsAltKeyDown = _G.IsAltKeyDown,
+            IsModifierKeyDown = _G.IsModifierKeyDown,
         }
         _G.QuestLogExFrame = nil
         _G.ClassicQuestLog = nil
         _G.QuestLogFrame = nil
         _G.QuestMapFrame = {IsShown = function() return true end}
         _G.ChatEdit_GetActiveWindow = function() return nil end
+        _G.IsModifierKeyDown = function() return IsShiftKeyDown() or IsControlKeyDown() or IsAltKeyDown() end
+        QuestieLoader:ImportModule("TrackerRecipes").OpenQuestCraft = function() return false end
         _G.CreateFrame = function(...)
             local frame = originals.CreateFrame(...)
             frame.EnableMouse = function() end
@@ -77,6 +80,7 @@ describe("TrackerLine untrack click", function()
         _G.IsShiftKeyDown = originals.IsShiftKeyDown
         _G.IsControlKeyDown = originals.IsControlKeyDown
         _G.IsAltKeyDown = originals.IsAltKeyDown
+        _G.IsModifierKeyDown = originals.IsModifierKeyDown
     end)
 
     local function _HoldControl()
@@ -345,6 +349,21 @@ describe("TrackerLine untrack click", function()
         end)
     end)
 
+    it("opens a craft from its quest objective before running the plain quest shortcut", function()
+        local recipes = QuestieLoader:ImportModule("TrackerRecipes")
+        recipes.OpenQuestCraft = spy.new(function() return true end)
+        local objective = {Type = "item", Id = 7958}
+        local line = TrackerLine.New(1, {}, nil, function() end, function() end, function() end)
+        line:SetQuest({Id = 2752})
+        line:SetObjective(objective)
+        line:SetOnClick("quest")
+
+        line.scripts.OnClick(line, "LeftButton")
+
+        assert.spy(recipes.OpenQuestCraft).was.called_with(objective)
+        assert.spy(tracker.UntrackQuestId).was.not_called()
+    end)
+
     describe("recipe click", function()
         local recipes
 
@@ -353,6 +372,25 @@ describe("TrackerLine untrack click", function()
             recipes.Untrack = spy.new(function() end)
             recipes.OpenRecipe = spy.new(function() end)
             recipes.GetLink = spy.new(function() return "[Charred Wolf Meat]" end)
+            recipes.SearchReagent = spy.new(function() return true end)
+        end)
+
+        it("should search on a plain reagent click and clear the reagent on a reused recipe title", function()
+            local reagent = {ItemId = 2672}
+            local line = TrackerLine.New(1, {}, nil, function() end, function() end, function() end)
+            line:SetRecipe({Id = 2538}, reagent)
+            line:SetOnClick("recipe")
+
+            line.scripts.OnClick(line, "LeftButton")
+
+            assert.spy(recipes.SearchReagent).was.called_with(reagent)
+            assert.spy(recipes.Untrack).was.not_called()
+
+            line:SetRecipe({Id = 2539})
+            line.scripts.OnClick(line, "LeftButton")
+
+            assert.spy(recipes.SearchReagent).was.called(1)
+            assert.spy(recipes.Untrack).was.called_with(2539)
         end)
 
         it("should untrack the recipe", function()
@@ -383,7 +421,7 @@ describe("TrackerLine untrack click", function()
         it("should open the recipe", function()
             Questie.db.profile.trackerbindOpenQuestLog = "ctrlleft"
             local line = TrackerLine.New(1, {}, nil, function() end, function() end, function() end)
-            line:SetRecipe({Id = 2538})
+            line:SetRecipe({Id = 2538}, {ItemId = 2672})
             line:SetOnClick("recipe")
 
             _HoldControl()
@@ -391,6 +429,7 @@ describe("TrackerLine untrack click", function()
 
             assert.spy(recipes.OpenRecipe).was.called_with(2538)
             assert.spy(recipes.Untrack).was.not_called()
+            assert.spy(recipes.SearchReagent).was.not_called()
         end)
 
         it("should clear quest data when a recipe is set", function()

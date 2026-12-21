@@ -824,6 +824,21 @@ describe("TrackerMenu", function()
             compat.ActionStatus_DisplayMessage = originalDisplayMessage
         end)
 
+        it("opens chain details for the clicked Forever quest", function()
+            local old = Questie.IsForever
+            Questie.IsForever = true
+            local menu = TrackerMenu:GetMenuForQuest(_TrackerQuest(783))
+            Questie.IsForever = old
+            local utils = QuestieLoader:ImportModule("TrackerUtils")
+            local previous, clicked = utils.ShowChain
+            utils.ShowChain = function(id) clicked = id end
+            for _, item in ipairs(menu) do
+                if item.text == "View quest chain" then item.func() end
+            end
+            utils.ShowChain = previous
+            assert.equal(783, clicked)
+        end)
+
         it("opens Questie's dialog from the quest menu instead of a Blizzard popup", function()
             local menu = TrackerMenu:GetMenuForQuest(_TrackerQuest(783))
             findEntry(menu).func()
