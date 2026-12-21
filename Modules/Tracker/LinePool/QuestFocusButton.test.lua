@@ -241,6 +241,66 @@ describe("QuestFocusButton", function()
         end)
     end)
 
+    describe("Forever icon selection", function()
+        local forever, shift, route
+        before_each(function()
+            forever, shift, route = Questie.IsForever, _G.IsShiftKeyDown, TrackerUtils.RouteSelectedQuest
+            Questie.IsForever = true
+            TrackerUtils.FocusQuest = spy.new(function(_, id, _, localOnly)
+                assert.is_true(localOnly)
+                Questie.db.char.TrackerFocus = id
+                return true
+            end)
+            TrackerUtils.RouteSelectedQuest = spy.new(function() end)
+        end)
+        after_each(function()
+            Questie.IsForever, _G.IsShiftKeyDown, TrackerUtils.RouteSelectedQuest = forever, shift, route
+        end)
+        it("separates selection pins from manual watch pins", function()
+            Questie.db.profile.trackerAutoPinTrackedQuests = true
+            Questie.db.profile.trackerAutoPinSelectedQuests = false
+            QuestFocusButton.SelectQuest(123)
+            assert.is_nil(QuestFocusButton.GetAutoPinnedQuestId())
+            Questie.db.profile.trackerAutoPinSelectedQuests = true
+            assert.equal(123, QuestFocusButton.GetAutoPinnedQuestId())
+            Questie.db.profile.trackerAutoPinSelectedQuests = false
+        end)
+        it("Ctrl-click toggles the pin without selecting or routing", function()
+            local button = QuestFocusButton.New(1, CreateFrame("Button"))
+            button:SetQuest(quest, false)
+            local ctrl, toggle = _G.IsControlKeyDown, QuestieTracker.ToggleQuestPin
+            local pin = spy.new(function() end)
+            _G.IsControlKeyDown = function() return true end
+            QuestieTracker.ToggleQuestPin = pin
+            button.scripts.OnClick(button)
+            _G.IsControlKeyDown, QuestieTracker.ToggleQuestPin = ctrl, toggle
+            assert.spy(pin).was.called_with(123)
+            assert.spy(TrackerUtils.FocusQuest).was.not_called()
+            assert.spy(TrackerUtils.RouteSelectedQuest).was.not_called()
+        end)
+        it("selects without routing and Shift-click routes the same selection", function()
+            local button = QuestFocusButton.New(1, CreateFrame("Button"))
+            button:SetQuest(quest, false)
+            _G.IsShiftKeyDown = function() return false end
+            button.scripts.OnClick(button)
+            assert.equal(123, Questie.db.char.TrackerFocus)
+            assert.spy(TrackerUtils.RouteSelectedQuest).was.not_called()
+            _G.IsShiftKeyDown = function() return true end
+            button.scripts.OnClick(button)
+            assert.spy(TrackerUtils.RouteSelectedQuest).was.called_with(123)
+            assert.spy(TrackerUtils.UnFocus).was.not_called()
+            assert.spy(QuestieCompat.SetSuperTrackedQuestID).was.not_called()
+        end)
+        it("selects and routes an unselected quest in one Shift-click", function()
+            local button = QuestFocusButton.New(1, CreateFrame("Button"))
+            button:SetQuest(quest, true)
+            _G.IsShiftKeyDown = function() return true end
+            button.scripts.OnClick(button)
+            assert.equal(123, Questie.db.char.TrackerFocus)
+            assert.spy(TrackerUtils.RouteSelectedQuest).was.called(1)
+        end)
+    end)
+
     describe("OnClick", function()
         after_each(function()
             _G.WorldMapFrame = nil

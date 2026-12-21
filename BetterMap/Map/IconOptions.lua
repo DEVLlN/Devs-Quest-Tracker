@@ -702,6 +702,11 @@ function questieTab:Initialize()
             local label = id and controls[id .. "Label"]
             if label and control.type == "checkbox" then
                 local mini = controls[id .. "Mini"]
+                if id == "playerArrow" and mapOptions.playerArrowScale then
+                    local scale = mapOptions.playerArrowScale
+                    control.getSize = function() return scale.get({"playerArrowScale"}) end
+                    control.setSize = function(v) scale.set({"playerArrowScale"}, math.max(0.6, math.min(v,2.5))) end
+                end
                 local travel = id=="boats" or id=="zeppelins" or id=="flight"
                 group[#group + 1] = { markerID=id, section = id == "flight" and "Flight masters" or title, betterFlight = id == "flight", label = label.title[2] .. (travel and "  |cffe0b965DeV’s Better Map|r" or ""),
                     sizeKey = control.sizeKey or setKeys[id], service = mini and mini.service,

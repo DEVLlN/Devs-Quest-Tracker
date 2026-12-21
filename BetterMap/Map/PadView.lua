@@ -472,7 +472,12 @@ local function LayoutAreas(slot, parent, level, questID, mapID)
             if entry.frame and entry.item ~= item then entry.frame.questAreaDraw = nil end
             entry.item = item
             ShowAreaOn(entry, parent, parent, level, item.id, item.map)
-            if entry.quest == questID and entry.map == mapID then selected = true end
+            -- Keep the selected shape at the configured opacity, even when it
+            -- already belongs to the persistent pool. Restore reused frames too.
+            if entry.quest then
+                entry.frame:SetAlpha(questID and entry.quest ~= questID and 0.32 or 1)
+                if entry.quest == questID and entry.map == mapID then selected = true end
+            end
         end
     end
     if pool then

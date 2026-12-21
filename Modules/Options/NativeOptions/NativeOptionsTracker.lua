@@ -259,6 +259,19 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                             Questie.db.profile.trackerAutoPinTrackedQuests = value
                         end,
                     },
+                    autoPinSelectedQuests = {
+                        type = "checkbox",
+                        order = 1.2,
+                        title = "Auto-Pin Selected Quests",
+                        tooltip = "Keep the selected quest in Pinned while it is selected. Ctrl-click a tracker or minimap icon to toggle a saved pin.",
+                        width = "half", visible = Questie.IsForever == true,
+                        enabled = function() return Questie.db.profile.trackerEnabled end,
+                        get = function() return Questie.db.profile.trackerAutoPinSelectedQuests end,
+                        set = function(_, value)
+                            Questie.db.profile.trackerAutoPinSelectedQuests = value
+                            QuestieTracker:Update()
+                        end,
+                    },
                     showQuestLevels = {
                         type = "checkbox",
                         order = 2,
@@ -783,7 +796,8 @@ function QuestieOptionsEngine.tabs.tracker:Initialize()
                         order = 7.1,
                         width = "half",
                         title = "Show Quest Focus Buttons",
-                        tooltip = "If checked, a round button in front of each Quest lets you focus or unfocus the Quest on the map.",
+                        tooltip = Questie.IsForever and "Click a quest icon to select or deselect it. Ctrl-click to pin or unpin it. Shift-click to select it and start a route with Shortest Path Forever."
+                            or "If checked, a round button in front of each Quest lets you focus or unfocus the Quest on the map.",
                         enabled = function() return Questie.db.profile.trackerEnabled end,
                         get = function() return Questie.db.profile.trackerShowQuestFocusButtons end,
                         set = function(_, value)

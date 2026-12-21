@@ -353,7 +353,7 @@ local function FishingText(mapID)
 	local threshold = ns.MapFishing[mapID]
 	if threshold == nil then return end
 	if threshold == false then return ns.L["Fishing: no documented waters"] end
-	if threshold == "unknown" then return ns.L["Fishing: skill unverified"] end
+	if type(threshold) == "table" then return ns.L["Fishing: catch reported at %d"]:format(threshold.observed) end
 	local name, rank = FishingRank()
 	local label = ("%s %d"):format(name or ns.L["Fishing"], threshold)
 	if not rank or rank <= 0 then return label end

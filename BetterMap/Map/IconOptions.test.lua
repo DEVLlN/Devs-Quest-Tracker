@@ -13,6 +13,7 @@ describe("Map Icons settings", function()
         end
         local services = {[false] = {}, [true] = {}}
         modules = {
+            QuestFocusButton = {}, HandleSetHyperlink = {}, QuestieTracker = {},
             QuestieOptionsEngine = {tabs = {
                 general = {Initialize = function()
                     return {items = {

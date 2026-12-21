@@ -196,6 +196,12 @@ ns.OpenOptions = OpenOptions
 local function Slash(msg)
 	local raw = (msg or ""):match("^%s*(.-)%s*$")
 	msg = raw:lower()
+	if msg == "news" and ns.MapChangelog then
+		local latest = ns.MapChangelog[1]
+		ns:Print("What's new in %s", latest.version)
+		for _, line in ipairs(latest.items) do ns:Print("%s", line) end
+		return
+	end
 	if msg == "icons" or msg == "addons" or msg == "map" then return OpenOptions(msg) end
 	local mod = ns:GetModule("worldmap")
 	local word, rest = msg:match("^(%S+)%s+(.+)$")

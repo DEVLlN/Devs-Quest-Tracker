@@ -1,10 +1,10 @@
 -- Overworld fishing by UI map ID. A number is the reliable-catch skill.
 -- Classic values: CMaNGOS classic-db skill_fishing_base_level + 95.
--- false means no fishing waters are documented, while "unknown" means the reliable skill is unverified.
+-- false means no fishing waters are documented, while a table records an observed catch only.
 -- Per-water exceptions can differ from the zone's baseline.
 -- Zephras Isle: https://www.wowhead.com/forever/guide/professions/fishing/overview-leveling
--- Catch reports for the three unverified zones: https://wowgoldscout.com/fishing/2482, /2548, and /2652.
--- New-zone threshold gaps: https://endgametools.com/en/wow-forever/leveling/fishing
+-- Riverglades and Hyjal: https://raiddex.com/en/wow-forever/guides/fishing-guide
+-- Shen'dralas: https://wowgoldscout.com/fishing/2652 (neither a minimum nor a reliable-catch threshold)
 
 local _, ns = ...
 
@@ -52,10 +52,10 @@ ns.MapFishing = {
 	[1451] = 425,       -- Silithus
 	[1452] = 425,       -- Winterspring
 	-- WoW Forever's new zones
-	[2482] = "unknown", -- Mount Hyjal
+	[2482] = 425,       -- Mount Hyjal
 	[2521] = 25,        -- Zephras Isle
-	[2548] = "unknown", -- Riverglades
-	[2652] = "unknown", -- Shen'dralas
+	[2548] = 225,       -- Riverglades
+	[2652] = { observed = 281 }, -- Shen'dralas
 	-- Cities
 	[1453] = 75,        -- Stormwind City
 	[1454] = 75,        -- Orgrimmar

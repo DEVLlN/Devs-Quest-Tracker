@@ -46,7 +46,7 @@ function TrackerSuperTrack.OnSuperTrackingChanged()
                 QuestieQuest.ToggleQuestNotes(true)
             end
         end
-    elseif focus then
+    elseif focus and Questie.db.char.trackerLocalSelection ~= focus then
         TrackerUtils:UnFocus()
         QuestieQuest.ToggleQuestNotes(true)
     end

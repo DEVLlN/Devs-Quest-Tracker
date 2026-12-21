@@ -224,6 +224,11 @@ local function UpdateNativePins()
 					if hiddenNative[self] then QueueNativeRefresh() end
 				end)
 			end
+			if shown and mod.NativeMarkerStyle and not InCombatLockdown() then
+				if not (pin.IsForbidden and pin:IsForbidden()) and not (pin.IsProtected and pin:IsProtected()) then
+					mod.NativeMarkerStyle(pin,kind,NativePinWorld(pin))
+				end
+			end
 			if shown and NativePinHidden(kind, pin, hideQuests, filtered) then
 				if pin:IsShown() then
 					hiddenNative[pin] = true
@@ -335,16 +340,115 @@ local function Style(pin, on)
 	if on and focusTint then pin.Icon:SetVertexColor(1, 0.82, 0) else pin.Icon:SetVertexColor(1, 1, 1) end
 end
 
+local miniActive, miniSpare = {}, {}
+local function SelectedQuest()
+    local char = Questie.db and Questie.db.char
+    return char and char.trackerLocalSelection or (C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID and C_SuperTrack.GetSuperTrackedQuestID())
+end
+
+local function StyleMini(pin, selected)
+    local look = pin.questID == selected and FOCUSED or BADGE
+    if pin.badgeLook ~= look then
+        S.Look(pin.badge, look)
+        pin.badgeLook = look
+    end
+end
+
+-- Forever's native minimap follows super-tracking. A local click must not
+-- change that target (Shortest Path listens to SUPER_TRACKING_CHANGED).
+-- Project the same QuestPOIFrame as PadView onto a clipped, north-up view.
+local miniClip, miniBlob, miniID, miniZone, miniRadius, miniWidth, miniHeight
+local miniHBD
+local function PositionMiniArea(clip, elapsed)
+    clip.elapsed = (clip.elapsed or 0) + elapsed
+    if clip.elapsed < 0.05 then return end
+    clip.elapsed = 0
+    if not Questie.db.char or Questie.db.char.trackerLocalSelection ~= miniID then
+        clip:Hide()
+        miniZone = nil
+        return
+    end
+    local pins = mod.QuestieModule()
+    if not pins or not pins.GetMinimapView then miniZone = nil miniBlob:Hide() return end
+    local radius, rotating = pins:GetMinimapView()
+    miniHBD = miniHBD or QuestieLoader:ImportModule("HBD")
+    local x, y, zone = miniHBD:GetPlayerZonePosition()
+    if rotating or (issecretvalue and (issecretvalue(radius) or issecretvalue(x) or issecretvalue(y)))
+        or not radius or radius <= 0 or not x or not y or not zone then
+        miniZone = nil
+        miniBlob:Hide()
+        return
+    end
+    local width, height = miniHBD:GetZoneSize(zone)
+    local w, h = clip:GetSize()
+    if width <= 0 or height <= 0 or w <= 0 or h <= 0 then miniZone = nil miniBlob:Hide() return end
+    local sx, sy = width*w/(2*radius), height*h/(2*radius)
+    local redraw = zone ~= miniZone or radius ~= miniRadius or w ~= miniWidth or h ~= miniHeight
+    if not redraw and x == clip.x and y == clip.y then return end
+    clip.x, clip.y = x, y
+    miniBlob:ClearAllPoints()
+    miniBlob:SetPoint("TOPLEFT", clip, "CENTER", -x*sx, y*sy)
+    if not redraw then return end
+    miniZone, miniRadius, miniWidth, miniHeight = zone, radius, w, h
+    miniBlob:SetSize(sx, sy)
+    if miniBlob.SetMapID then pcall(miniBlob.SetMapID, miniBlob, zone) end
+    miniBlob:Show()
+    miniBlob:GetRect()
+    miniBlob:DrawNone()
+    local ok, result = pcall(miniBlob.DrawBlob, miniBlob, miniID, true)
+    if not ok or result == false then miniBlob:Hide() end
+end
+
+local function RefreshMiniArea(id, force)
+    if not id or not Minimap or not Minimap.GetSize or Questie.db.profile.enabled == false
+        or Questie.db.profile.enableMiniMapIcons == false
+        or (GetCVarBool and not GetCVarBool("questPOI"))
+        or (C_QuestLog.IsComplete and C_QuestLog.IsComplete(id))
+        or (C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID and C_SuperTrack.GetSuperTrackedQuestID() == id) then
+        if miniClip then miniClip:Hide() end
+        miniID, miniZone = nil, nil
+        return
+    end
+    if not force and miniID == id and miniClip and miniClip:IsShown() then return end
+    miniZone = nil
+    if not miniClip then
+        miniClip = CreateFrame("Frame", nil, Minimap)
+        miniClip:SetAllPoints(Minimap)
+        miniClip:SetClipsChildren(true)
+        miniClip:EnableMouse(false)
+        miniClip:Hide()
+        miniBlob = CreateFrame("QuestPOIFrame", nil, miniClip)
+        miniBlob:EnableMouse(false)
+        miniBlob:SetFillTexture("Interface\\WorldMap\\UI-QuestBlob-Inside")
+        miniBlob:SetBorderTexture("Interface\\WorldMap\\UI-QuestBlob-Outside")
+        miniBlob:SetFillAlpha(65)
+        miniBlob:SetBorderAlpha(190)
+        miniBlob:SetBorderScalar(1)
+        miniClip:SetScript("OnUpdate", PositionMiniArea)
+    end
+    miniID = id
+    miniClip:Show()
+    PositionMiniArea(miniClip, 1)
+end
+
 function Focus()
+    local tracked = SelectedQuest()
+    local localID = Questie.db.char and Questie.db.char.trackerLocalSelection
+    RefreshMiniArea(localID)
+    for _, pin in pairs(miniActive) do StyleMini(pin, tracked) end
 	if not set then return end
 	if focusTint == nil then
 		focusTint = not (C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(FOCUSED.atlas))
 	end
-	local tracked = C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID and C_SuperTrack.GetSuperTrackedQuestID()
-	local found
-	if tracked then
+    local preferred = localID and GetQuestUiMapID and GetQuestUiMapID(localID)
+    if preferred == 0 or (preferred and not S.Rect(preferred)) then preferred = nil end
+    local found
+    if tracked then
 		for _, pin in ipairs(drawn) do
-			if pin.data and pin.data.id == tracked then found = pin break end
+			if pin.data and pin.data.id == tracked then
+                found = found or pin
+                if pin.data.map == preferred then found = pin break end
+            end
 		end
 	end
 	if found ~= focusedPin then
@@ -353,10 +457,18 @@ function Focus()
 		focusedPin = found
 	end
     local area = found and (found:IsVisible() or (mod.OwnViewOn and mod.OwnViewOn() and found:IsShown()))
-	if mod.PadQuestFocus then mod.PadQuestFocus(area and tracked or nil, area and found.data.map or nil) end
+    local zone = area and found.data.map
+    if localID then
+        -- A hidden or decluttered badge must not hide a locally selected area.
+        zone = preferred or (found and found.data.map) or (miniActive[localID] and miniActive[localID].zone)
+        if not icons.WorldQuestsEnabled() or (GetCVarBool and not GetCVarBool("questPOI"))
+            or (C_QuestLog.IsComplete and C_QuestLog.IsComplete(localID)) then zone = nil end
+    end
+    if mod.PadQuestFocus then mod.PadQuestFocus(zone and tracked or nil, zone) end
 end
 
 mod.RefreshQuestFocus = Focus
+ns.RefreshQuestFocus = Focus
 
 -- for PadView.lua: where a quest's icon is (world, normalized) and the map it's from. Its icon up now (the
 -- one on `mapID`, the quest log's map for it, if it has one there), else read from that map, as the icons
@@ -737,7 +849,11 @@ function mod:RefreshQuests()
     if not on and not persistent then
         reading = nil
 		reader:Hide()
-		if mod.PadQuestFocus then mod.PadQuestFocus(nil) end
+        if Questie.db.char and Questie.db.char.trackerLocalSelection then
+            Focus()
+        elseif mod.PadQuestFocus then
+            mod.PadQuestFocus(nil)
+        end
 		return
 	end
 	UpdateVisibility()
@@ -765,21 +881,25 @@ end
 mod.QueueQuestIconRefresh = Soon
 
 -- Active quest badges use the local quest POIs, independently of objective spawn pins.
-local miniActive, miniSpare = {}, {}
 local miniPending
 local function NewActiveBadge()
-    local pin = CreateFrame("Frame", nil, Minimap)
+    local pin = CreateFrame("Button", nil, Minimap)
     pin:Hide()
     local badge = pin:CreateTexture(nil, "ARTWORK")
     badge:SetAllPoints(pin)
-    S.Look(badge, style.badge)
+    pin.badge = badge
     local glyph = pin:CreateTexture(nil, "OVERLAY")
     glyph:SetPoint("CENTER")
     S.Look(glyph, style.active)
     pin.glyph = glyph
     pin.activeQuestBadge = true
     pin:EnableMouse(true)
-    if pin.SetMouseClickEnabled then pin:SetMouseClickEnabled(false) end
+    pin:RegisterForClicks("LeftButtonUp")
+    pin:SetScript("OnClick", function(self, button)
+        if button == "LeftButton" then
+            icons.ActivateMinimapQuest(self.questID, self.zone, self.px, self.py)
+        end
+    end)
     pin:SetScript("OnEnter", function(self)
         local title = C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(self.questID)
         if title then
@@ -815,6 +935,7 @@ function mod.RefreshActiveMinimap()
             if GameTooltip and GameTooltip:IsOwned(pin) then GameTooltip:Hide() end
             pins:RemoveMinimapIcon(miniActive, pin)
             if pin.ReleaseServiceFloor then pin:ReleaseServiceFloor() end
+            pin.questID, pin.zone, pin.px, pin.py = nil, nil, nil, nil
             miniActive[id] = nil
             miniSpare[#miniSpare+1] = pin
         end
@@ -822,6 +943,7 @@ function mod.RefreshActiveMinimap()
     if not next(wanted) then return end
     local size = 18 * icons.Size(true) * icons.Size(true, "active")
     local glyphSize = size * style.active.size / style.badge.size
+    local selected = SelectedQuest()
     for id, q in pairs(wanted) do
         local pin = miniActive[id]
         local moved = not pin or pin.zone ~= zone or pin.px ~= q.x or pin.py ~= q.y
@@ -839,6 +961,7 @@ function mod.RefreshActiveMinimap()
             if ns.BindTerrainPin then ns.BindTerrainPin(pin, zone, q.x, q.y, true) end
             pins:AddMinimapIconMap(miniActive, pin, zone, q.x, q.y, false, false)
         end
+        StyleMini(pin, selected)
     end
 end
 
@@ -886,8 +1009,17 @@ function mod:SetupQuests(worldMap)
     end
     QueueActiveMinimap()
     events:SetScript("OnEvent", function(_, event, cvar)
-        if event == "PLAYER_ENTERING_WORLD" or event:find("^ZONE_CHANGED") then QueueActiveMinimap() return end
-        if event == "QUEST_LOG_UPDATE" or event == "QUEST_POI_UPDATE" then QueueActiveMinimap() end
+        if event == "PLAYER_ENTERING_WORLD" or event:find("^ZONE_CHANGED") then
+            Focus()
+            QueueActiveMinimap()
+            return
+        end
+        if event == "QUEST_LOG_UPDATE" then
+            RefreshMiniArea(Questie.db.char and Questie.db.char.trackerLocalSelection)
+        elseif event == "QUEST_POI_UPDATE" or event == "SUPER_TRACKING_CHANGED" or (event == "CVAR_UPDATE" and cvar == "questPOI") then
+            RefreshMiniArea(Questie.db.char and Questie.db.char.trackerLocalSelection, true)
+        end
+        if event == "QUEST_LOG_UPDATE" or event == "QUEST_POI_UPDATE" or event == "SUPER_TRACKING_CHANGED" then QueueActiveMinimap() end
 		if event == "CVAR_UPDATE" and cvar ~= "questPOI" then return end
 		if not map:IsShown() then return end
 		QueueNativeRefresh()

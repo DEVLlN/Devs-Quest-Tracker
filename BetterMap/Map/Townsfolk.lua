@@ -384,7 +384,13 @@ if ns.Client == "Forever" then
             ClearArrow(pin)
         else
             pin.serviceFloorHint = direction and ns.L["Above you"] or ns.L["Below you"]
-            Arrow(pin, direction)
+            -- Blizzard can already draw white arrows on minimap quest givers and turn-ins.
+            local kind = pin.miniMapIcon and pin.data and pin.data.Type
+            if kind == "available" or kind == "complete" then
+                ClearArrow(pin)
+            else
+                Arrow(pin, direction)
+            end
         end
     end
 

@@ -214,7 +214,7 @@ local function _RestoreSavedFocus(canWait)
     end
 
     -- Use the same eligibility checks as menu focus. They fail while spawns or objectives are still loading.
-    if TrackerUtils:FocusQuest(questId) then
+    if TrackerUtils:FocusQuest(questId, nil, Questie.db.char.trackerLocalSelection == questId) then
         QuestieQuest.ToggleQuestNotes(false)
         return true
     end
@@ -1360,6 +1360,32 @@ function QuestieTracker.SetQuestPinned(questId, pinned)
     end
 end
 
+local function SetQuestLogPin(questId, shouldPin)
+    QuestieCombatQueue:Queue(function()
+        if not Questie.db.profile.trackerEnabled or not TrackerData.ContainsQuest(questId) then
+            return
+        end
+
+        if shouldPin and not QuestieTracker.IsTrackedByQuestie(questId) then
+            if not C_QuestLog.GetQuestWatchType(questId) then
+                TaintWatch.Note("AddQuestWatch", questId)
+                C_QuestLog.AddQuestWatch(questId)
+            end
+            if not QuestieTracker.IsTrackedByQuestie(questId) then
+                -- A native watch can already exist or the native watch list can be full.
+                -- Use the same Questie tracking path as the watch hook in either case.
+                QuestieTracker:AQW_Insert(QuestieCompat.GetQuestLogIndexByID(questId), QUEST_WATCH_NO_EXPIRE, false, true)
+            end
+        end
+
+        QuestieTracker.SetQuestPinned(questId, shouldPin)
+    end)
+end
+
+function QuestieTracker.ToggleQuestPin(questId)
+    SetQuestLogPin(questId, not Questie.db.char.PinnedQuests[questId])
+end
+
 local function _AddQuestLogPinOption(owner, rootDescription)
     -- Forever's quest row and popup both pass an owner with questID. The map
     -- waypoint shares the quest row's menu tag but carries no questID.
@@ -1370,25 +1396,7 @@ local function _AddQuestLogPinOption(owner, rootDescription)
 
     local shouldPin = not Questie.db.char.PinnedQuests[questId]
     rootDescription:CreateButton(l10n(shouldPin and "Pin to Tracker" or "Unpin from Tracker"), function()
-        QuestieCombatQueue:Queue(function()
-            if not Questie.db.profile.trackerEnabled or not TrackerData.ContainsQuest(questId) then
-                return
-            end
-
-            if shouldPin and not QuestieTracker.IsTrackedByQuestie(questId) then
-                if not C_QuestLog.GetQuestWatchType(questId) then
-                    TaintWatch.Note("AddQuestWatch", questId)
-                    C_QuestLog.AddQuestWatch(questId)
-                end
-                if not QuestieTracker.IsTrackedByQuestie(questId) then
-                    -- A native watch can already exist or the native watch list can be full.
-                    -- Use the same Questie tracking path as the watch hook in either case.
-                    QuestieTracker:AQW_Insert(QuestieCompat.GetQuestLogIndexByID(questId), QUEST_WATCH_NO_EXPIRE, false, true)
-                end
-            end
-
-            QuestieTracker.SetQuestPinned(questId, shouldPin)
-        end)
+        SetQuestLogPin(questId, shouldPin)
     end)
     if Questie.IsForever then
         rootDescription:CreateButton("View quest chain", function() TrackerUtils.ShowChain(questId) end)

@@ -1447,6 +1447,45 @@ describe("TrackerUtils", function()
             }
         end)
 
+        it("keeps local selection separate from super tracking and routes only on request", function()
+            local old = _G.ShortestPathForever
+            local navigate = spy.new(function() return true end)
+            local distance = stub(QuestieLoader:ImportModule("DistanceUtils"), "GetNearestSpawnForQuest", function() return {25, 60}, 40 end)
+            local zone = stub(QuestieLoader:ImportModule("ZoneDB"), "GetUiMapIdByAreaId", function() return 1429 end)
+            trackerQuests[54].name = "Turn in"
+            _G.ShortestPathForever = nil
+            assert.is_true(TrackerUtils:FocusQuest(54, original, true))
+            TrackerUtils.RouteSelectedQuest(54)
+            _G.ShortestPathForever = {API = {Navigate = navigate}}
+            TrackerUtils.RouteSelectedQuest(54)
+            TrackerUtils:UnFocus()
+            TrackerUtils.RouteSelectedQuest(54)
+            _G.ShortestPathForever = old
+            distance:revert()
+            zone:revert()
+            assert.spy(navigate).was.called(1)
+            assert.spy(navigate).was.called_with("DevsQuestTracker", 1429, 0.25, 0.6, "Turn in")
+            assert.spy(compat.SetSuperTrackedQuestID).was.not_called()
+            assert.spy(compat.ClearSuperTrackedQuest).was.not_called()
+            assert.is_nil(Questie.db.char.trackerLocalSelection)
+        end)
+
+        it("routes a local native quest using normalized Blizzard coordinates", function()
+            local old, log = _G.ShortestPathForever, _G.C_QuestLog
+            local navigate = spy.new(function() return true end)
+            _G.ShortestPathForever = {API = {Navigate = navigate}}
+            _G.C_QuestLog = {GetNextWaypoint = function(id) return 1436, 0.6, 0.4 end}
+            trackerQuests[55] = {Id = 55, name = "Native", Objectives = {}}
+            TrackerUtils:FocusQuest(55, nil, true)
+            TrackerUtils.RouteSelectedQuest(55)
+            C_QuestLog.GetNextWaypoint = function() return 1436, 2, 0.4 end
+            TrackerUtils.RouteSelectedQuest(55)
+            _G.ShortestPathForever, _G.C_QuestLog = old, log
+            assert.spy(navigate).was.called(1)
+            assert.spy(navigate).was.called_with("DevsQuestTracker", 1436, 0.6, 0.4, "Native")
+            assert.spy(compat.SetSuperTrackedQuestID).was.not_called()
+        end)
+
         it("should super track a focused quest", function()
             TrackerUtils:FocusQuest(54)
 
@@ -1702,7 +1741,7 @@ describe("TrackerUtils", function()
             assert.are.same({2}, pinnedIds)
         end)
 
-        it("groups completed tracked quests while keeping a completed manual pin in Pinned Quests", function()
+        it("moves completed manual pins into Completed and respects original grouping", function()
             local profile = Questie.db.profile
             profile.trackerGroupCompletedQuests = true
             Questie.db.char.PinnedQuests[1] = true
@@ -1719,14 +1758,40 @@ describe("TrackerUtils", function()
 
             local ids, _, pinnedIds, completedIds = TrackerUtils:GetSortedQuestIds()
             assert.are.same({3, 4}, ids)
-            assert.are.same({1}, pinnedIds)
-            assert.are.same({2, 5}, completedIds)
+            assert.are.same({}, pinnedIds)
+            assert.are.same({1, 2, 5}, completedIds)
+            assert.is_nil(Questie.db.char.PinnedQuests[1])
 
             profile.trackerGroupCompletedQuests = false
+            Questie.db.char.PinnedQuests[1] = true
             ids, _, pinnedIds, completedIds = TrackerUtils:GetSortedQuestIds()
             assert.are.same({2, 3, 4, 5}, ids)
             assert.are.same({1}, pinnedIds)
             assert.are.same({}, completedIds)
+        end)
+
+        it("moves focused and manually pinned quests only once when they become ready", function()
+            Questie.db.profile.trackerGroupCompletedQuests = true
+            QuestieTracker.IsTrackedByQuestie = function() return true end
+            focusButton.GetAutoPinnedQuestId = function() return 1 end
+            local pins = Questie.db.char.PinnedQuests
+            pins[2], pins[3] = true, true
+            local states = {0, 0, 0}
+            for id = 1, 3 do
+                trackerQuests[id] = {Id = id, level = id, zoneName = "Elwynn Forest", Objectives = {},
+                    IsComplete = function() return states[id] end}
+            end
+            local _, _, pinned, completed = TrackerUtils:GetSortedQuestIds()
+            assert.are.same({1, 2, 3}, pinned)
+            assert.are.same({}, completed)
+            states[1], trackerQuests[2].isComplete = 1, true
+            for refresh = 1, 2 do
+                local ids, _, remaining, ready = TrackerUtils:GetSortedQuestIds()
+                assert.are.same({}, ids)
+                assert.are.same({3}, remaining)
+                assert.are.same({1, 2}, ready)
+                assert.are.same({[3] = true}, pins)
+            end
         end)
 
         it("does not treat pending or zero-total objectives as completed", function()

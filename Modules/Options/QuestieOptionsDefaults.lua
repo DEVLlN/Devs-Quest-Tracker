@@ -129,6 +129,7 @@ function QuestieOptionsDefaults:Load()
             trackerCategoryPresets = {},
             trackerCombatCategoryToggles = false,
             trackerAutoPinTrackedQuests = false,
+            trackerAutoPinSelectedQuests = false,
             trackerGroupCompletedQuests = true,
             trackerbindSetTomTom = "ctrlleft",
             trackerbindOpenQuestLog = "left",

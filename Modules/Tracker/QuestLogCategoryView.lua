@@ -264,7 +264,7 @@ function QuestLogCategoryView.Initialize()
     events:RegisterEvent("SUPER_TRACKING_CHANGED")
     events:SetScript("OnEvent", function()
         if not scroll:IsVisible() then return end
-        local selected = C_SuperTrack.GetSuperTrackedQuestID()
+        local selected = Questie.db.char.TrackerFocus or C_SuperTrack.GetSuperTrackedQuestID()
         for row in scroll.titleFramePool:EnumerateActive() do
             if categoryByQuest[row.questID] then
                 _StyleRow(row, row.questID == selected, C_QuestLog.IsComplete(row.questID))

@@ -1,5 +1,5 @@
 describe("Better Map quest pin visibility", function()
-    local art, pinStyle, world, mod, profile, sets, frames, questieQuests, pins, stitched, questMap, zoneQuests, tracked
+    local miniIcons, art, pinStyle, world, mod, profile, sets, frames, questieQuests, pins, stitched, questMap, zoneQuests, tracked
 
     local function newPin(shown, id)
         return {
@@ -91,7 +91,7 @@ describe("Better Map quest pin visibility", function()
             end},
         }
         local modules = {
-            QuestieMenu = {},
+            QuestieMenu = {}, QuestFocusButton = {}, HandleSetHyperlink = {}, QuestieTracker = {},
             QuestieQuest = questieQuests,
             QuestieMap = questMap,
             QuestieDB = {
@@ -137,6 +137,7 @@ describe("Better Map quest pin visibility", function()
             complete = {size = 20}, badge = {size = 27}, focused = {size = 27, atlas = "test"}, Size = function() end,
         }}
         setfenv(assert(loadfile("BetterMap/Map/MapIcons.lua")), env)("TestQuestPins", ns)
+        miniIcons = ns.MapIcons
         pinStyle = ns.QuestPinStyle
         run("TestQuestPins", ns)
         mod:SetupQuests(world)
@@ -174,7 +175,8 @@ describe("Better Map quest pin visibility", function()
         env.CreateFrame=function()
             local pin=newPin(false)
             local function noop()end
-            pin.SetScript=noop
+            pin.SetScript=function(self, key, callback) self[key]=callback end
+            pin.RegisterForClicks=function(self, key) self.click=key end
             pin.EnableMouse=noop
             pin.SetSize=function(self,x) self.size=x end
             pin.CreateTexture=function()return {SetPoint=noop,SetAllPoints=noop,SetSize=noop}end
@@ -199,6 +201,19 @@ describe("Better Map quest pin visibility", function()
         profile.showActiveMinimap=true
         mod.RefreshActiveMinimap()
         assert.equal(1,adds)
+        local clicks = {}
+        miniIcons.ActivateMinimapQuest = function(...) clicks[#clicks+1] = {...} end
+        assert.equal("LeftButtonUp", current.click)
+        assert.equal(pinStyle.badge, current.badge.look)
+        env.Questie.db.char = {trackerLocalSelection = 1}
+        mod.RefreshQuestFocus()
+        assert.equal(pinStyle.focused, current.badge.look)
+        env.Questie.db.char.trackerLocalSelection = nil
+        mod.RefreshQuestFocus()
+        assert.equal(pinStyle.badge, current.badge.look)
+        current:OnClick("LeftButton")
+        current:OnClick("RightButton")
+        assert.same({{1,1,.2,.2}}, clicks)
         profile.miniMarkerSizes={active=1.5}
         mod.RefreshActiveMinimap()
         assert.equal(27,current.size)
@@ -206,6 +221,8 @@ describe("Better Map quest pin visibility", function()
         zone=2
         mod.RefreshActiveMinimap()
         assert.equal(2,adds)
+        current:OnClick("LeftButton")
+        assert.same({1,2,.2,.2}, clicks[2])
         env.C_QuestLog.IsComplete=function()return true end
         mod.RefreshActiveMinimap()
         assert.is_nil(current)
@@ -322,6 +339,85 @@ describe("Better Map quest pin visibility", function()
         questMap:RescaleIcons()
         assert.are.equal(2, active.scale)
         assert.are.equal(1.5, complete.scale)
+    end)
+
+    it("switches local quest areas with hidden badges and prefers the quest zone", function()
+        local env = getfenv(mod.RefreshQuestFocus)
+        local id, zone
+        mod.PadQuestFocus = function(q, z) id, zone = q, z end
+        env.Questie.db.char = {trackerLocalSelection = 1}
+        env.GetQuestUiMapID = function(q) return q + 10 end
+        zoneQuests = {{questID = 1, x = .2, y = .2}}
+        mod:RefreshQuests()
+        nextFrame()
+        sets.quests.pins[1]:SetShown(false)
+        mod.RefreshQuestFocus()
+        assert.same({1,11}, {id,zone})
+        env.Questie.db.char.trackerLocalSelection = 3
+        mod.RefreshQuestFocus()
+        assert.same({3,13}, {id,zone})
+        env.Questie.db.char.trackerLocalSelection = 2
+        mod.RefreshQuestFocus()
+        assert.is_nil(id)
+    end)
+
+    it("replaces the minimap shape without super tracking and clears it on deselection", function()
+        local env = getfenv(mod.RefreshQuestFocus)
+        local clip, blob, radius, rotating, draws = nil, nil, 100, false, 0
+        local function noop() end
+        env.Minimap = {GetSize = noop}
+        env.Questie.db.char = {trackerLocalSelection = 1}
+        local hbd = {GetZoneSize = function() return 1000, 800 end,
+            GetPlayerZonePosition = function() return .5, .25, 12 end}
+        env.QuestieLoader.ImportModule = function(_, name) assert.equal("HBD", name) return hbd end
+        mod.QuestieModule = function() return {GetMinimapView = function() return radius, rotating end} end
+        env.CreateFrame = function(kind)
+            local f = newPin(false)
+            f.EnableMouse, f.SetAllPoints, f.SetClipsChildren = noop, noop, noop
+            if kind == "Frame" then
+                clip = f
+                f.GetSize = function() return 200, 200 end
+                f.SetScript = function(self, key, fn) self[key] = fn end
+            else
+                blob = f
+                f.SetBorderTexture, f.SetFillTexture, f.SetBorderAlpha = noop, noop, noop
+                f.SetBorderScalar, f.SetFillAlpha, f.GetRect, f.ClearAllPoints = noop, noop, noop, noop
+                f.SetPoint = function(self, _, _, _, x, y) self.pos = {x,y} end
+                f.SetSize = function(self, w, h) self.size = {w,h} end
+                f.DrawNone = function(self) self.id = nil end
+                f.DrawBlob = function(self, id)
+                    assert.is_nil(self.id)
+                    self.id, draws = id, draws + 1
+                    return id ~= 4
+                end
+            end
+            return f
+        end
+        mod.RefreshQuestFocus()
+        assert.equal(1, blob.id)
+        assert.same({-500,200}, blob.pos)
+        assert.same({1000,800}, blob.size)
+        clip:OnUpdate(.1)
+        assert.equal(1, draws)
+        env.Questie.db.char.trackerLocalSelection = 3
+        mod.RefreshQuestFocus()
+        assert.equal(3, blob.id)
+        assert.is_nil(tracked)
+        radius = 50
+        clip:OnUpdate(.1)
+        assert.same({2000,1600}, blob.size)
+        rotating = true
+        clip:OnUpdate(.1)
+        assert.is_false(blob.shown)
+        rotating = false
+        clip:OnUpdate(.1)
+        assert.is_true(blob.shown)
+        env.Questie.db.char.trackerLocalSelection = 4
+        mod.RefreshQuestFocus()
+        assert.is_false(blob.shown)
+        env.Questie.db.char.trackerLocalSelection = nil
+        mod.RefreshQuestFocus()
+        assert.is_false(clip.shown)
     end)
 
     it("keeps combat focus during parent visibility changes but respects a hidden pin", function()

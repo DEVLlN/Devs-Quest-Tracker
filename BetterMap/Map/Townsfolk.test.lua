@@ -214,6 +214,28 @@ describe("Forever trainer floors", function()
             setfenv(assert(loadfile("BetterMap/Map/Townsfolk.lua")), env)("Test", ns)
         end)
 
+        it("leaves minimap quest punctuation to Blizzard and keeps hints and world arrows", function()
+            local mini, world = Frame(), Frame()
+            mini.miniMapIcon = true
+            for _, kind in ipairs({"monster", "available", "complete", "item"}) do
+                mini.data = {Type = kind}
+                world.data = mini.data
+                local target = kind == "complete" and 3 or 18
+                player[2] = target == 3 and 18 or 3
+                ns.BindTerrainWorld(mini, 0, 2, target, true)
+                ns.BindTerrainWorld(world, 0, 2, target, true)
+                tick()
+                assert.is_true(world.serviceArrow.shown)
+                assert.equal(target == 3 and "Below you" or "Above you", mini.serviceFloorHint)
+                if kind == "available" or kind == "complete" then
+                    assert.is_false(mini.serviceArrow.shown)
+                    assert.is_nil(mini.texture.serviceArrow)
+                else
+                    assert.is_true(mini.serviceArrow.shown)
+                end
+            end
+        end)
+
         it("compares both layers and clears arrows on a teleport, taxi or unavailable position", function()
             local pin, mini = Frame(), Frame()
             mini.miniMapIcon = true

@@ -220,7 +220,7 @@ end
 function _QuestieFrame.OnClick(self, button)
     local uiMapId = self.UiMapID
 
-    if uiMapId and WorldMapFrame:IsShown() and (not IsModifierKeyDown()) and (not self.miniMapIcon) then
+    if uiMapId and not self.miniMapIcon and WorldMapFrame and WorldMapFrame:IsShown() and not IsModifierKeyDown() then
         if button == "LeftButton" then
             local icons = addon and addon.MapIcons
             local centered = icons and icons.ActivateQuestie(self)
@@ -232,10 +232,16 @@ function _QuestieFrame.OnClick(self, button)
         -- This will work in either the WorldMapFrame or the MiniMapFrame as long as there is an icon
         if uiMapId and button == "LeftButton" then
             local frameData = self.data
-            if ChatEdit_GetActiveWindow() and frameData.QuestData then
+            if ChatEdit_GetActiveWindow and ChatEdit_GetActiveWindow() and frameData.QuestData then
                 ChatEdit_InsertLink(QuestieLink.GetQuestLinkStringById(frameData.Id))
             else
-                if frameData.Type == "available" and IsShiftKeyDown() then
+                local icons = addon and addon.MapIcons
+                if self.miniMapIcon and frameData.QuestData and icons and icons.ActivateMinimapQuest
+                    and (frameData.Type ~= "available" or not IsControlKeyDown())
+                    and not (IsAltKeyDown and IsAltKeyDown()) then
+                    return icons.ActivateMinimapQuest(frameData.Id, uiMapId, self.x and self.x / 100,
+                        self.y and self.y / 100, frameData.Type == "available", frameData.QuestData.name)
+                elseif frameData.Type == "available" and IsShiftKeyDown() then
                     local questName = QuestieLib:GetColoredQuestName(frameData.Id, Questie.db.profile.enableTooltipsQuestLevel, false)
                     local confirmText = l10n("Are you sure you want to hide the quest '%s'?\nIf this quest isn't actually available, please report it to us!", questName)
                     Popup.Show("QUESTIE_CONFIRMHIDE", confirmText, nil, frameData.Id)
@@ -287,6 +293,7 @@ end
 ---@param self IconFrame
 function _QuestieFrame.BaseOnShow(self)
     local data = self.data
+    if data and self.resizeMiniTurnIn then QuestieMap.utils.ApplyIconSize(self) end
 
     if ((self.miniMapIcon and Questie.db.profile.alwaysGlowMinimap) or ((not self.miniMapIcon) and Questie.db.profile.alwaysGlowMap)) and
         data and data.ObjectiveData and
@@ -378,8 +385,7 @@ function _QuestieFrame.UpdateTexture(self, texture)
     if style then style.UpdateOffer(self, useBadge and self.data.Type == "available") end
 
     if self.data.GetIconScale then self.data.IconScale = self.data:GetIconScale() end
-    local size = QuestieMap.utils.GetIconSize(self)
-    self:SetSize(size, size)
+    QuestieMap.utils.ApplyIconSize(self)
 
     -- Party member objectives (ones the local player does not need) are dimmed so they are
     -- visually distinct from the player's own quest icons. Frame alpha composes with the

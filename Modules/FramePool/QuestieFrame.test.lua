@@ -164,6 +164,40 @@ describe("QuestieFrame", function()
         Questie.usedIcons=old
     end)
 
+    it("normalizes recycled turn-ins even before a hidden frame reports a size change", function()
+        local addon = {MapStitch = {Look = function() end}}
+        assert(loadfile("BetterMap/Map/QuestPinStyle.lua"))("DevsQuestTracker", addon)
+        assert(loadfile("Modules/FramePool/QuestieFrame.lua"))("DevsQuestTracker", addon)
+        local impl = QuestieLoader:ImportModule("QuestieFrame").private
+        local function noop() end
+        local function region()
+            return {SetAllPoints=noop, SetPoint=noop, ClearAllPoints=noop, SetShown=noop, SetTexture=noop,
+                SetVertexColor=noop, SetAlpha=noop, Hide=noop, SetTexCoord=noop,
+                SetSize=function(self,w,h) self.w,self.h=w,h end}
+        end
+        local profile = Questie.db.profile
+        profile.globalMiniMapScale, profile.availableScale = .8, 1.37
+        profile.miniMarkerSizes = {all=1, ["quest:8"]=1}
+        local pin = {texture=region(), overlayTexture=region(), CreateTexture=region,
+            SetAlpha=noop, SetSize=region().SetSize, GetSize=function(self) return self.w,self.h end,
+            GetScale=function(self) return self.scale end, SetScale=function(self,s) self.scale=s end,
+            HookScript=function(self,key,callback) self[key]=callback end, GlowUpdate=noop,
+            data={Type="complete", Icon=8, GetIconScale=function() return profile.availableScale end}}
+        for i = 1, 100 do
+            pin.miniMapIcon, pin.scale, pin.w, pin.h = true, 1.6, 27, 27
+            impl.UpdateTexture(pin,"turn-in")
+            local size = 16 * profile.availableScale * profile.globalMiniMapScale
+            assert.near(size, pin.w * pin.scale, .0001)
+            assert.near(size * 20/27, pin.texture.h, .0001)
+            pin.fixedMapBadgeSize, pin.mapBadgeSize, pin.scale = 27, 27, 1.5
+            profile.miniMarkerSizes["quest:8"] = 1.5
+            QuestieMap.utils.RescaleIcon(pin, 3)
+            assert.near(size * 1.5, pin.w * pin.scale, .0001)
+            assert.near(size * 1.5 * 20/27, pin.texture.w, .0001)
+            profile.miniMarkerSizes["quest:8"] = 1
+        end
+    end)
+
     it("fades a minimap badge with its glyph and clears it on reuse", function()
         local addon = {MapStitch = {Look = function(region, look) region.look = look end}}
         assert(loadfile("BetterMap/Map/QuestPinStyle.lua"))("DevsQuestTracker", addon)
@@ -284,6 +318,28 @@ describe("QuestieFrame", function()
         click(pin, "LeftButton")
 
         assert.are.same({"monster", "complete", "available"}, focusedTypes)
+    end)
+
+    it("passes the current minimap quest and exact spawn to the minimap handler", function()
+        local hits, ctrl = {}, false
+        local run = setfenv(assert(loadfile("Modules/FramePool/QuestieFrame.lua")), setmetatable({
+            WorldMapFrame = false, IsControlKeyDown = function() return ctrl end,
+            IsAltKeyDown = function() return false end, IsShiftKeyDown = function() return true end,
+            ChatEdit_GetActiveWindow = function() end,
+        }, {__index = _G}))
+        run("DevsQuestTracker", {MapIcons = {ActivateMinimapQuest = function(...) hits[#hits+1] = {...} end}})
+        local click = QuestieLoader:ImportModule("QuestieFrame").private.OnClick
+        local pin = {miniMapIcon=true, UiMapID=12, x=30, y=55, data={Id=123, Type="monster", QuestData={}}}
+        click(pin, "LeftButton")
+        pin.data = {Id=321, Type="complete", QuestData={}}
+        pin.x = 48
+        ctrl = true
+        click(pin, "LeftButton")
+        ctrl = false
+        pin.data.Type = "available"
+        click(pin, "LeftButton")
+        click(pin, "RightButton")
+        assert.same({{123,12,.3,.55,false},{321,12,.48,.55,false},{321,12,.48,.55,true}}, hits)
     end)
 
     describe("EnsureRightClickPassThrough", function()

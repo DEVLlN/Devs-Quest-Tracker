@@ -4,6 +4,9 @@ local mod = ns:GetModule("worldmap")
 local quests = QuestieLoader:ImportModule("QuestieQuest")
 local questMenu = QuestieLoader:ImportModule("QuestieMenu")
 
+local focusButton = QuestieLoader:ImportModule("QuestFocusButton")
+local questLinks = QuestieLoader:ImportModule("HandleSetHyperlink")
+local tracker = QuestieLoader:ImportModule("QuestieTracker")
 local icons = {}
 ns.MapIcons = icons
 
@@ -190,6 +193,7 @@ function S.MarkerFactor(key)
     local config = Questie.db.profile.worldMarkerSizes
     if not config then return 1 end
     if key == "friendzones" then key = "friends" end
+    if type(key) == "string" and key:match("^explore%d+$") then key = "explore" end
     return (config.all or 1) * (config[key] or 1)
 end
 
@@ -213,10 +217,12 @@ function icons.SetSize(mini, key, value, service)
     if mini and (not key or key == "active") and mod.RefreshActiveMinimap then mod.RefreshActiveMinimap() end
     if not mini then
         for id, set in pairs(S.PinSets()) do
-            if not set.iconScale and (not key or id == key or (key == "friends" and id == "friendzones")) then
+            if not set.iconScale and (not key or id == key or (key == "friends" and id == "friendzones")
+                or (key == "explore" and id:match("^explore%d+$"))) then
                 if set.iconHost then set.iconHost:SetScale((S.iconScale or 1) * S.MarkerFactor(id)) end
             end
         end
+        if mod.RefreshNativeMapIcons then mod.RefreshNativeMapIcons() end
         if S.Declutter then S.Declutter() end
         if not key and mod.RefreshExternalMarkers then mod.RefreshExternalMarkers() end
     end
@@ -449,6 +455,34 @@ function icons.FocusQuest(questID, mapID, x, y, route)
     end)
 end
 
+-- Snapshot the clicked location before a refresh can recycle the minimap button.
+-- Never super track here: that would start an unsolicited route to a different spawn.
+function icons.ActivateMinimapQuest(id, mapID, x, y, offer, title)
+    if not id or (IsAltKeyDown and IsAltKeyDown()) then return end
+    if IsControlKeyDown and IsControlKeyDown() then
+        if C_QuestLog.IsOnQuest(id) then tracker.ToggleQuestPin(id) end
+        return
+    end
+    local route = IsShiftKeyDown()
+    ns.OutOfCombat("quest", function()
+        if C_QuestLog.IsOnQuest(id) then
+            if not focusButton.SelectQuest(id) then return end
+            tracker:Update()
+            if mod.RefreshQuestFocus then mod.RefreshQuestFocus() end
+        elseif offer then
+            if not route then questLinks.TryShowQuestTooltip("questie:" .. id .. ":0") end
+        else
+            return
+        end
+        local api = route and _G.ShortestPathForever and _G.ShortestPathForever.API
+        if api and api.Navigate and type(mapID) == "number" and mapID > 0
+            and type(x) == "number" and x >= 0 and x <= 1 and type(y) == "number" and y >= 0 and y <= 1 then
+            local name = C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id)
+            pcall(api.Navigate, "DevsQuestTracker", mapID, x, y, name or title)
+        end
+    end)
+end
+
 function icons.ActivateQuest(questID, mapID, x, y, u, v, accepted, route)
     if accepted then icons.FocusQuest(questID, mapID, x, y, route) end
     if u and v and S.GlideToWorld then
@@ -590,7 +624,8 @@ function icons.PrepareRows(entries)
             if original[side] == nil then original[side] = value.on end
             value.on = original[side]
             if value.size then value.size = 1 end
-            if id == "active" then value.on = side == "world"
+            if (side == "mini" and e.mini and e.mini.projected) or (side == "world" and e.control and e.control.projected) then value.on = false
+            elseif id == "active" then value.on = side == "world"
             elseif id == "explore" or id == "exploreCount" then value.on = false
             elseif e.objective or e.turnin or e.control and e.control.category or id == "enableTurnins"
                 or id == "enableObjectives" or id == "showAvailableQuests" or id == "questie" then
@@ -709,6 +744,10 @@ function icons.VisibilityHint(e, mini)
             return "Disable Blizzard's All profession trainers filter to choose individual trainers."
         end
         return "This provider or its parent setting is unavailable."
+    end
+    if option and option.projected then
+        if mini then return "Show nearby copies when the map provides artwork and a location. Open the map to discover markers." end
+        return "Show a copy while the addon supplies minimap coordinates."
     end
     if option and not option.get() then return "Off on this map." end
     if mini then return "Only nearby locations appear within minimap range." end

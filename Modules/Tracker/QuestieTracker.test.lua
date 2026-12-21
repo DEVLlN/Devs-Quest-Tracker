@@ -451,6 +451,14 @@ describe("QuestieTracker", function()
                 assert.equal(1, updates)
             end)
 
+            it("toggles a saved icon pin without untracking", function()
+                QuestieTracker.ToggleQuestPin(91741)
+                assert.is_true(Questie.db.char.PinnedQuests[91741])
+                QuestieTracker.ToggleQuestPin(91741)
+                assert.is_nil(Questie.db.char.PinnedQuests[91741])
+                assert.is_true(QuestieTracker.IsTrackedByQuestie(91741))
+            end)
+
             it("pins and unpins a tracked quest from the quest row and the details popup", function()
                 local owner = {questID = 91741}
                 local root = {CreateButton = createButton}

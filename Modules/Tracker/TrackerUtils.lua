@@ -585,7 +585,7 @@ local function _ClearSuperTrackedQuest(questId)
     end
 end
 
-function TrackerUtils:UnFocus()
+function TrackerUtils:UnFocus(keepNavigation)
     TrackerUtils.questToReveal = nil
     -- reset HideIcons to match savedvariable state
     if (not Questie.db.char.TrackerFocus) then
@@ -611,7 +611,9 @@ function TrackerUtils:UnFocus()
     -- Clear the focus first: the super tracking change may notify TrackerSuperTrack right away.
     local focus = Questie.db.char.TrackerFocus
     Questie.db.char.TrackerFocus = nil
-    _ClearSuperTrackedQuest(focus)
+    local localOnly = Questie.db.char.trackerLocalSelection == focus
+    Questie.db.char.trackerLocalSelection = nil
+    if not localOnly and not keepNavigation then _ClearSuperTrackedQuest(focus) end
 end
 
 ---@param questId number Quest ID number
@@ -653,6 +655,31 @@ function TrackerUtils.SortTurnIns(ids, details)
     end)
 end
 
+local function NavigateQuest(api, quest)
+    local mapID, x, y
+    if TrackerMapEligibility.GetCapabilities(quest).canNavigateQuest then
+        local location, area = DistanceUtils.GetNearestSpawnForQuest(quest)
+        mapID = area and ZoneDB:GetUiMapIdByAreaId(area)
+        if location and type(location[1]) == "number" and type(location[2]) == "number" then
+            x, y = location[1] / 100, location[2] / 100
+        end
+    end
+    if (not mapID or not x) and C_QuestLog and C_QuestLog.GetNextWaypoint then
+        mapID, x, y = C_QuestLog.GetNextWaypoint(quest.Id)
+    end
+    if type(mapID) == "number" and mapID > 0 and type(x) == "number" and type(y) == "number"
+        and x >= 0 and x <= 1 and y >= 0 and y <= 1 then
+        pcall(api.Navigate, "DevsQuestTracker", mapID, x, y, quest.name)
+    end
+end
+
+function TrackerUtils.RouteSelectedQuest(id)
+    local api = _G.ShortestPathForever and _G.ShortestPathForever.API
+    if not (api and api.Navigate) or Questie.db.char.TrackerFocus ~= id then return end
+    local quest = TrackerData.RefreshQuest(id)
+    if quest then NavigateQuest(api, quest) end
+end
+
 function TrackerUtils.AcceptAndReveal(id)
     local char = Questie.db.char
     local current = QuestieCompat.GetSuperTrackedQuestID()
@@ -683,12 +710,7 @@ function TrackerUtils.AcceptAndReveal(id)
             local api = _G.ShortestPathForever and _G.ShortestPathForever.API
             if quest and api and api.Navigate and (not api.Active or not api.Active())
                 and QuestieCompat.GetSuperTrackedQuestID() == id then
-                local location, area = DistanceUtils.GetNearestSpawnForQuest(quest)
-                local mapID = area and ZoneDB:GetUiMapIdByAreaId(area)
-                if location and mapID and location[1] and location[2] and location[1] >= 0 and location[1] <= 100
-                    and location[2] >= 0 and location[2] <= 100 then
-                    pcall(api.Navigate, "DevsQuestTracker", mapID, location[1] / 100, location[2] / 100, quest.name)
-                end
+                NavigateQuest(api, quest)
             end
         end
         QuestieTracker:Update()
@@ -885,21 +907,23 @@ if Questie and Questie.IsForever and SlashCmdList then
     end)
 end
 
-function TrackerUtils:FocusQuest(questId, expectedQuest)
-    local _, capabilities = TrackerMapEligibility.RefreshAndGetCapabilities(questId, expectedQuest)
-    if not (capabilities and capabilities.canFocusQuest) then
+function TrackerUtils:FocusQuest(questId, expectedQuest, localOnly)
+    local snapshot, capabilities = TrackerMapEligibility.RefreshAndGetCapabilities(questId, expectedQuest)
+    -- Local selection also works for native quests with no known spawn.
+    if not (capabilities and capabilities.canFocusQuest) and not (localOnly and snapshot) then
         return false
     end
 
     if Questie.db.char.TrackerFocus ~= questId then
         if Questie.db.char.TrackerFocus then
-            TrackerUtils:UnFocus()
+            TrackerUtils:UnFocus(localOnly)
         end
         TrackerUtils.questToReveal = questId
     end
 
     Questie.db.char.TrackerFocus = questId
-    if QuestieCompat.GetSuperTrackedQuestID() ~= questId then
+    Questie.db.char.trackerLocalSelection = localOnly and questId or nil
+    if not localOnly and QuestieCompat.GetSuperTrackedQuestID() ~= questId then
         QuestieCompat.SetSuperTrackedQuestID(questId)
     end
     for questLogQuestId in ActiveQuests.Iterate() do
@@ -1434,10 +1458,12 @@ function TrackerUtils:GetSortedQuestIds()
     if focusedPin or groupCompleted or next(pins) then
         local groupedQuestIds = {}
         for _, questId in ipairs(sortedQuestIds) do
-            if questId == focusedPin or pins[questId] then
-                pinnedQuestIds[#pinnedQuestIds + 1] = questId
-            elseif groupCompleted and questDetails[questId].readyToTurnIn and QuestieTracker.IsTrackedByQuestie(questId) then
+            if groupCompleted and questDetails[questId].readyToTurnIn and QuestieTracker.IsTrackedByQuestie(questId) then
+                -- Keep navigation focused on the turn-in without pinning its tracker row.
+                pins[questId] = nil
                 completedQuestIds[#completedQuestIds + 1] = questId
+            elseif questId == focusedPin or pins[questId] then
+                pinnedQuestIds[#pinnedQuestIds + 1] = questId
             else
                 groupedQuestIds[#groupedQuestIds + 1] = questId
             end

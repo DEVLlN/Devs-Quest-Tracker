@@ -58,6 +58,13 @@ describe("TrackerSuperTrack", function()
     end)
 
     describe("OnSuperTrackingChanged", function()
+        it("keeps a local quest selected when a waypoint replaces super tracking", function()
+            Questie.db.char.TrackerFocus = 54
+            Questie.db.char.trackerLocalSelection = 54
+            TrackerSuperTrack.OnSuperTrackingChanged()
+            Questie.db.char.trackerLocalSelection = nil
+            assert.spy(TrackerUtils.UnFocus).was.not_called()
+        end)
         it("should ignore Blizzard super tracking when following is disabled", function()
             Questie.db.profile.trackerFollowSuperTracking = false
             superTrackedQuestId = 123

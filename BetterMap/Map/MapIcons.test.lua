@@ -1,9 +1,16 @@
 describe("Shared map icon activation", function()
     local icons, queued, tracked, zoom, route, accepted, stitched
+    local selected, preview, shift, modules
 
     before_each(function()
         queued, tracked, zoom, route = nil, nil, nil, nil
         accepted, stitched = true, true
+        selected, preview, shift = nil, nil, false
+        modules = {
+            QuestFocusButton = {SelectQuest = function(id) selected = id return true end},
+            QuestieTracker = {Update = function() end},
+            HandleSetHyperlink = {TryShowQuestTooltip = function(link) preview = link end},
+        }
         local map = {
             IsStitched = function() return stitched end,
             ToWorld = function(_, x, y) return x / 2, y / 2 end,
@@ -17,18 +24,77 @@ describe("Shared map icon activation", function()
             OutOfCombat = function(_, callback) queued = callback end,
         }
         local env = setmetatable({
-            QuestieLoader = {ImportModule = function() return {} end},
+            QuestieLoader = {ImportModule = function(_, key) return modules[key] or {} end},
+            IsShiftKeyDown = function() return shift end,
+            IsControlKeyDown = function() return modules.ctrl end, IsAltKeyDown = function() return false end,
             C_QuestLog = {IsOnQuest = function(id) return accepted and id == 42 end},
             C_SuperTrack = {
                 SetSuperTrackedQuestID = function(id) tracked = id end,
                 GetSuperTrackedQuestID = function() return tracked end,
             },
             _G = {ShortestPathForever = {API = {
+                Navigate = function(...) route = {...} end,
                 RouteToFocusedMapQuest = function(...) route = {...} end,
             }}},
         }, {__index = _G})
         setfenv(assert(loadfile("BetterMap/Map/MapIcons.lua")), env)("TestMapIcons", ns)
         icons = ns.MapIcons
+    end)
+
+    it("Ctrl-click pins only accepted quests and skips selection and routing", function()
+        local count = 0
+        modules.ctrl = true
+        modules.QuestieTracker.ToggleQuestPin = function(id)
+            assert.equal(42, id)
+            count = count + 1
+        end
+        icons.ActivateMinimapQuest(42, 12, .32, .61)
+        accepted = false
+        icons.ActivateMinimapQuest(42, 12, .32, .61, true)
+        assert.equal(1, count)
+        assert.is_nil(queued)
+        assert.is_nil(selected)
+        assert.is_nil(route)
+    end)
+
+    it("selects locally without zoom or routing and Shift-click uses the clicked spot", function()
+        icons.ActivateMinimapQuest(42, 12, .32, .61)
+        queued()
+        assert.equal(42, selected)
+        assert.is_nil(tracked)
+        assert.is_nil(zoom)
+        assert.is_nil(route)
+        shift = true
+        icons.ActivateMinimapQuest(42, 12, .15, .91, false, "Boars")
+        shift = false
+        queued()
+        assert.same({"DevsQuestTracker",12,.15,.91,"Boars"}, route)
+    end)
+
+    it("still selects when Shortest Path Forever is absent", function()
+        getfenv(icons.ActivateMinimapQuest)._G.ShortestPathForever = nil
+        shift = true
+        icons.ActivateMinimapQuest(42, 12, .4, .5)
+        queued()
+        assert.equal(42, selected)
+        assert.is_nil(route)
+    end)
+
+    it("drops abandoned quests and previews or routes to offers without selecting them", function()
+        shift = true
+        icons.ActivateMinimapQuest(42, 12, .1, .9)
+        accepted = false
+        queued()
+        assert.is_nil(route)
+        shift = false
+        icons.ActivateMinimapQuest(22, 12, .5, .6, true)
+        queued()
+        assert.equal("questie:22:0", preview)
+        shift = true
+        icons.ActivateMinimapQuest(22, 12, .5, .6, true, "Giver")
+        queued()
+        assert.same({"DevsQuestTracker",12,.5,.6,"Giver"}, route)
+        assert.is_nil(selected)
     end)
 
     it("keeps favorites and custom settings separate for identically labeled marker crops across sessions", function()

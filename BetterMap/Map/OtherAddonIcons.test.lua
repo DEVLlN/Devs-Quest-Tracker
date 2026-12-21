@@ -46,7 +46,11 @@ describe("Other addon icon controls", function()
         end
         assert.is_table(byKey["addon:RareScanner"])
         local row = byKey["addon:"..key]
-        assert.is_nil(row.mini)
+        assert.is_true(row.mini.get())
+        row.mini.set(nil, false)
+        assert.is_false(row.mini.get())
+        row.mini.set(nil, true)
+        assert.is_false(state.showMinimap)
         assert.equal(.5, row.control.getSize())
         assert.is_false(row.control.get())
         options.reset.func()
@@ -65,7 +69,11 @@ describe("Other addon icon controls", function()
         function tex:GetSize() return self.w, self.h end
         function tex:SetSize(w,h) self.w, self.h = w,h end
         function tex:GetTexCoord() return self.column/16, 0, self.column/16, 1/16, (self.column+1)/16 end
-        local pin = {POI={}, Texture=tex}
+        local pin = {POI={}, Texture=tex, alpha=.7, mouse=true}
+        function pin:GetAlpha() return self.alpha end
+        function pin:SetAlpha(a) self.alpha=a end
+        function pin:IsMouseEnabled() return self.mouse end
+        function pin:EnableMouse(m) self.mouse=m end
         local pins = {minimapPinRegistry={[owner]={[pin]=true}}, AddMinimapIconWorld=noop}
         libraries["HereBeDragons-Pins-2.0"] = pins
         local hook
@@ -77,10 +85,23 @@ describe("Other addon icon controls", function()
         mod.RefreshMinimapMarkers()
         mod.RefreshMinimapMarkers()
         assert.equal(16, tex.w)
+        sizes["addon:RareScanner:group:creatures"]=1.5
+        mod.RefreshMinimapMarkers()
+        assert.equal(24,tex.w)
+        sizes["addon:RareScanner:group:creatures"]=nil
+        mod.RefreshMinimapMarkers()
+        local marker = mod.db.markerCatalog["RareScanner:cell:1:0"]
+        marker.miniHidden = true
+        mod.RefreshMinimapMarkers()
+        assert.equal(0,pin.alpha)
+        assert.is_false(pin.mouse)
+        assert.is_falsy(marker.hidden)
         tex.column = 7
         hook(pins, {}, pin)
         assert.equal(16, tex.w)
         hook(pins, owner, pin)
+        assert.equal(.7,pin.alpha)
+        assert.is_true(pin.mouse)
         assert.equal(32, tex.w)
         sizes["addon:RareScanner:cell:7:0"] = 1.5
         hook(pins, owner, pin)
@@ -112,14 +133,24 @@ describe("Other addon icon controls", function()
         mod.RefreshMinimapMarkers()
         assert.equal(.5, pin.Texture.scale)
         assert.equal(.5, pin.HighlightTexture.scale)
+        function pin:GetAlpha() return self.alpha or 1 end
+        function pin:SetAlpha(a) self.alpha=a end
+        mod.db.markerCatalog["ShortestPathForever:boat"] = {miniHidden=true}
+        tick()
+        assert.equal(0,pin.alpha)
         pin.entry = {kind="service"}
         tick()
+        assert.equal(1,pin.alpha)
         assert.equal(1, pin.Texture.scale)
         pin.entry = {kind="boat"}
         tick()
         assert.equal(.5, pin.Texture.scale)
         sizes = {}
         mod.RefreshMinimapMarkers()
+        assert.equal(0,pin.alpha)
+        mod.db.markerCatalog["ShortestPathForever:boat"].miniHidden = false
+        mod.RefreshMinimapMarkers()
+        assert.equal(1,pin.alpha)
         assert.equal(1, pin.Texture.scale)
         assert.equal(1, pin.HighlightTexture.scale)
         assert.is_nil(tick)
@@ -254,6 +285,168 @@ describe("Other addon icon controls", function()
         local native = { { section = "Quests", label = "Active quests" } }
         assert.same(native, namespace.MinimapIconEntries(native))
     end)
+    it("shares artwork identity across addon maps while isolating sizes and visibility", function()
+        local mod,env = namespace:GetModule("worldmap"),getfenv(build)
+        local sizes = {["addon:Survey:file:400"]=1.5}
+        namespace.MapIcons = {Size=function(_,k) return sizes[k] or 1 end}
+        namespace.Client="Forever"
+        env.Questie={db={profile={}}}
+        env.InCombatLockdown=function() return false end
+        local pin={w=20,h=12,alpha=.8,mouse=true,file=400}
+        function pin:GetTexture() return self.file end
+        function pin:GetSize() return self.w,self.h end
+        function pin:SetSize(w,h) self.w,self.h=w,h end
+        function pin:GetAlpha() return self.alpha end
+        function pin:SetAlpha(a) self.alpha=a end
+        function pin:IsMouseEnabled() return self.mouse end
+        function pin:EnableMouse(m) self.mouse=m end
+        local lib={minimapPinRegistry={Survey={[pin]=true}}}
+        mod.OwnPinLibs=function() return {custom=lib} end
+        local row
+        for _,e in ipairs(namespace.MapIconEntries({})) do
+            if e.miniSizeKey=="addon:Survey:file:400" then row=e end
+        end
+        assert.equal(30,pin.w)
+        assert.equal(18,pin.h)
+        row.control.setSize(.55)
+        row.mini.set(nil,false)
+        assert.is_true(row.control.get())
+        assert.equal(0,pin.alpha)
+        assert.is_false(pin.mouse)
+        row.control.set(nil,false)
+        row.mini.set(nil,true)
+        assert.is_false(row.control.get())
+        assert.equal(.55,row.control.getSize())
+        assert.equal(.8,pin.alpha)
+        for i=1,50 do mod.RefreshMinimapMarkers() end
+        assert.equal(30,pin.w)
+        row.mini.set(nil,false)
+        pin.file=401
+        mod.RefreshMinimapMarkers()
+        assert.equal(.8,pin.alpha)
+        assert.is_true(pin.mouse)
+        assert.equal(20,pin.w)
+        pin.file=400
+        pin.IsProtected=function() return true end
+        mod.RefreshMinimapMarkers()
+        assert.equal(20,pin.w)
+        assert.equal(.8,pin.alpha)
+    end)
+
+    it("discovers direct minimap pins without altering launcher buttons",function()
+        local mod,env = namespace:GetModule("worldmap"),getfenv(build)
+        env.Questie={db={profile={}}}
+        env.InCombatLockdown=function() return false end
+        local function marker(file)
+            return {addonName="Survey",w=20,GetWidth=function(p) return p.w end,
+                IsShown=function() return true end,GetTexture=function() return file end,
+                GetSize=function(p) return p.w,p.w end,SetSize=function(p,w) p.w=w end}
+        end
+        local pin,button=marker(101),marker(102)
+        pin.mapX,pin.mapY=.5,.6
+        env._G={Minimap={GetChildren=function() return pin,button end}}
+        namespace.MapIcons={Size=function(_,k) return k=="addon:Survey" and 1.5 or 1 end}
+        mod.RefreshMinimapMarkers()
+        assert.equal(30,pin.w)
+        assert.equal(20,button.w)
+        assert.is_nil(mod.db.markerCatalog["Survey:file:102"])
+    end)
+
+    it("adds and releases opt-in world copies of minimap-only addon locations",function()
+        local mod,env = namespace:GetModule("worldmap"),getfenv(build)
+        local function noop() end
+        local function yes() return true end
+        local map={IsShown=yes,HookScript=noop,GetMapID=function() return 1 end}
+        local canvas={GetNumRegions=function() return 0 end,GetChildren=noop}
+        env.CreateFrame=function() return {SetScript=noop} end
+        env.InCombatLockdown=function() return false end
+        env.Questie={db={profile={}}}
+        namespace.MapIcons={Size=function() return 1 end}
+        local original={GetTexture=function() return 1234 end}
+        local lib={minimapPinRegistry={Survey={[original]=true}},minimapPins={[original]={instanceID=1,x=30,y=70}}}
+        libraries["HereBeDragons-Pins-2.0"]=lib
+        local drawn
+        namespace.MapStitch={Roots=noop,FromYards=function(_,x,y) return x,y end,
+            PinSet=function() return {} end,AddPin=function(_,u,v,look,data)
+                drawn={u=u,v=v,data=data,EnableMouse=noop,SetAlpha=noop,SetSize=function(p,w) p.w=w end}
+                return drawn
+            end,MovePin=noop,RemovePin=function() drawn=nil end}
+        mod.IsStitched,mod.OwnViewOn=yes,noop
+        mod.WatchExternalMarkers(map,canvas,noop)
+        local row=namespace.MapIconEntries({})[1]
+        assert.is_false(row.control.get())
+        row.control.set(nil,true)
+        assert.equal(70,drawn.u)
+        assert.equal(30,drawn.v)
+        row.control.setSize(1.5)
+        assert.equal(24,drawn.w)
+        row.mini.set(nil,false)
+        assert.is_true(row.control.get())
+        lib.minimapPins[original]=nil
+        mod.RefreshWorldCopies()
+        assert.is_nil(drawn)
+    end)
+
+    it("projects nearby stitched and native icons independently and clears copies", function()
+        local mod,env = namespace:GetModule("worldmap"),getfenv(build)
+        local sizes={["addon:BetterMap:boats"]=1.5,areaPOIs=.5}
+        namespace.MapIcons={Size=function(_,k) return sizes[k] or 1 end,WorldMarkerRows={{"areaPOIs"}}}
+        local pins, tick = {},nil
+        local hbd={}
+        function hbd:AddMinimapIconWorld(_,pin,cont,x,y) pins[pin]={cont,x,y} end
+        function hbd:RemoveMinimapIcon(_,pin) pins[pin]=nil end
+        mod.QuestieModule=function() return hbd end
+        env.UnitPosition=function() return 100,200,0,1 end
+        env.InCombatLockdown=function() return false end
+        env.C_Timer={NewTicker=function(_,fn) tick=fn return {Cancel=function() tick=nil end} end}
+        env.CreateFrame=function()
+            return {CreateTexture=function() return {SetAllPoints=function() end} end,
+                SetSize=function(p,w) p.width=w end}
+        end
+        local set={pins={{u=100,v=201,look={atlas="ship"}},{u=3000,v=200,look={atlas="far"}}}}
+        namespace.MapStitch={GetPinSet=function(k) if k=="boats" then return set end end,
+            Look=function() end,ToYards=function(_,u,v) return u,v end}
+        local native={markerID="areaPOIs",section="World"}
+        local rows=namespace.MapIconEntries({{markerID="boats",section="World"},native})
+        assert.is_nil(native.mini)
+        assert.is_false(rows[1].mini.get())
+        rows[1].mini.set(nil,true)
+        local pin,coords=next(pins)
+        assert.same({1,201,100},coords)
+        assert.equal(24,pin.width)
+        assert.is_nil(next(pins,pin))
+        local poi={w=20,GetAtlas=function() return "poi" end,
+            GetSize=function(p) return p.w,p.w end,SetSize=function(p,w) p.w=w end}
+        mod.NativeMarkerStyle(poi,"areaPOIs",110,210)
+        assert.equal(10,poi.w)
+        rows[2].mini.set(nil,true)
+        rows[1].mini.set(nil,false)
+        assert.same({1,210,110},pins[pin])
+        assert.equal(16,pin.width)
+        assert.equal(10,poi.w)
+        env.UnitPosition=function() return nil end
+        tick()
+        assert.is_nil(next(pins))
+        rows[2].mini.set(nil,false)
+        assert.is_nil(tick)
+        env.UnitPosition=function() return 100,200,0,1 end
+        env.Questie={db={profile={}}}
+        mod.ExternalPinWorld=function() return 105,220 end
+        namespace.MapStitch.Roots=function() end
+        local ext={addonName="Journal",GetTexture=function() return 555 end,
+            GetWidth=function() return 18 end,GetHeight=function() return 18 end,IsShown=function() return true end}
+        local canvas={GetChildren=function() return ext end,GetNumRegions=function() return 0 end}
+        mod.ScanExternalMarkers(canvas)
+        local row=namespace.MapIconEntries({})[1]
+        assert.equal("addon:Journal:file:555",row.miniSizeKey)
+        assert.is_false(row.mini.get())
+        row.mini.set(nil,true)
+        assert.same({1,220,105},pins[next(pins)])
+        row.mini.set(nil,false)
+        assert.is_nil(next(pins))
+        assert.is_nil(tick)
+    end)
+
     it("keeps custom provider sizes and centers on redraw, reuse, combat and release", function()
         local mod = namespace:GetModule("worldmap")
         local env = getfenv(build)

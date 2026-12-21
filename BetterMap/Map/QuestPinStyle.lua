@@ -83,6 +83,7 @@ function style.ApplyQuestie(pin, enabled)
 
     -- Keep the glyph and overlays in the same draw order as the pin.
     pin.useQuestPinStyle = enabled
+    pin.resizeMiniTurnIn = enabled and pin.miniMapIcon and pin.data.Type == "complete" and ResizeGlyph or nil
     if pin.SetFlattensRenderLayers then pin:SetFlattensRenderLayers(enabled) end
     pin.questBadge:SetShown(enabled and pin.data.Type ~= "available")
     pin.texture:ClearAllPoints()

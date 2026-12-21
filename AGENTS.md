@@ -61,6 +61,10 @@ Commits are automatically categorized in the changelog based on their prefix. Us
 
 Example: `[fix] Fix journey keybind not working`
 
+### In-Game What's New
+
+Every user-facing fork update must include a matching entry in the in-game What's New notes before installation or packaging. For Forever, update `BetterMap/Data/Forever/Changelog.lua` and verify that `/dbm news` opens the latest notes. Put the newest change first, keep earlier entries, and use a distinct note version for each delivered update so the in-game unread indicator recognizes it.
+
 ## Project Structure
 
 ```

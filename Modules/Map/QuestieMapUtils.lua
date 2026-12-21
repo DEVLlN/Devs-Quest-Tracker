@@ -131,7 +131,7 @@ function QuestieMap.utils.GetIconSize(frame, mapScale)
         local key = frame.isManualIcon and ("service:" .. tostring(frame.manualType)) or ("quest:" .. tostring(frame.data.Icon))
         factor = (sizes.all or 1) * (sizes[key] or 1)
     end
-    if frame.fixedMapBadgeSize then
+    if not frame.miniMapIcon and frame.fixedMapBadgeSize then
         -- Normalize to the existing badge artwork at default settings.
         return math.max(1, factor * frame.fixedMapBadgeSize * QuestieMap.utils.GetQuestBadgeScale(scale))
     end
@@ -142,7 +142,19 @@ function QuestieMap.utils.GetIconSize(frame, mapScale)
     else
         surfaceScale = frame.isManualIcon and profile.globalTownsfolkScale or profile.globalScale
     end
-    return math.max(1, factor * (frame.mapBadgeSize or 16) * (scale or 1) * (surfaceScale or 0.7) * (mapScale or 1))
+    local base = (not frame.miniMapIcon and frame.mapBadgeSize) or 16
+    return math.max(1, factor * base * (scale or 1) * (surfaceScale or 0.7) * (mapScale or 1))
+end
+
+-- A pooled world pin may still carry a preview scale. Minimap dimensions
+-- already include the user multipliers. Hidden pins can defer OnSizeChanged.
+function QuestieMap.utils.ApplyIconSize(frame, mapScale)
+    local size = QuestieMap.utils.GetIconSize(frame, mapScale)
+    if frame.resizeMiniTurnIn and frame.GetScale and frame:GetScale() ~= 1 then
+        frame:SetScale(1)
+    end
+    frame:SetSize(size, size)
+    if frame.resizeMiniTurnIn then frame:resizeMiniTurnIn(size, size) end
 end
 
 --- Rescale a single icon
@@ -156,8 +168,7 @@ function QuestieMap.utils.RescaleIcon(frameRef, mapScale)
     if frame and frame.data then
         if frame.data.GetIconScale then
             frame.data.IconScale = frame.data:GetIconScale();
-            local size = QuestieMap.utils.GetIconSize(frame, mapScale)
-            frame:SetSize(size, size)
+            QuestieMap.utils.ApplyIconSize(frame, mapScale)
             frame:GlowUpdate()
         else
             Questie.Error("A frame is lacking the GetIconScale function for resizing!", frame.data.Id);

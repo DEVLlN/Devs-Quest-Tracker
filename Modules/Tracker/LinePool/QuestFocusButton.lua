@@ -51,7 +51,11 @@ end
 ---@param questId QuestId
 ---@return boolean
 local function _IsFocused(questId)
-    return Questie.db.char.TrackerFocus == questId or _IsSuperTracked(questId)
+    local char = Questie.db.char
+    if char.TrackerFocus and char.trackerLocalSelection == char.TrackerFocus then
+        return char.TrackerFocus == questId
+    end
+    return char.TrackerFocus == questId or _IsSuperTracked(questId)
 end
 
 ---The button's selected quest belongs in the pinned group while it stays focused.
@@ -60,12 +64,40 @@ function QuestFocusButton.GetAutoPinnedQuestId()
     if buttonFocusedQuestId and not _IsFocused(buttonFocusedQuestId) then
         buttonFocusedQuestId = nil
     end
-    if Questie.db.profile.trackerAutoPinTrackedQuests then
+    local profile = Questie.db.profile
+    if (Questie.IsForever and profile.trackerAutoPinSelectedQuests)
+        or (not Questie.IsForever and profile.trackerAutoPinTrackedQuests) then
         return buttonFocusedQuestId
     end
 end
 
-local function _OnClick(self)
+-- Minimap clicks select even when the same quest is already focused.
+function QuestFocusButton.SelectQuest(id, expected)
+    if not TrackerUtils:FocusQuest(id, expected, true) then return false end
+    buttonFocusedQuestId = id
+    QuestieQuest.ToggleQuestNotes(false)
+    return true
+end
+
+local function SelectForeverQuest(self)
+    -- SPF follows Blizzard super tracking. Keep icon selection local, even on reload.
+    local id, expected = self.questId, self.expectedQuest
+    local route = IsShiftKeyDown and IsShiftKeyDown()
+    if Questie.db.char.TrackerFocus == id and not route then
+        TrackerUtils:UnFocus(true)
+        QuestieQuest.ToggleQuestNotes(true)
+        buttonFocusedQuestId = nil
+    elseif QuestFocusButton.SelectQuest(id, expected) then
+        if route then
+            QuestieCombatQueue:Queue(function() TrackerUtils.RouteSelectedQuest(id) end)
+        end
+        if WorldMapFrame and WorldMapFrame:IsShown() then
+            TrackerUtils.ShowQuestOnMap(id, expected)
+        end
+    end
+end
+
+local function SelectSuperTrackedQuest(self)
     local wasFocused = _IsFocused(self.questId)
     if Questie.db.char.TrackerFocus == self.questId then
         TrackerUtils:UnFocus()
@@ -100,6 +132,19 @@ local function _OnClick(self)
         buttonFocusedQuestId = self.questId
     elseif buttonFocusedQuestId == self.questId then
         buttonFocusedQuestId = nil
+    end
+end
+
+local function _OnClick(self)
+    if Questie.IsForever then
+        if IsControlKeyDown and IsControlKeyDown() then
+            QuestieTracker.ToggleQuestPin(self.questId)
+            return
+        end
+        SelectForeverQuest(self)
+        if addon and addon.RefreshQuestFocus then addon.RefreshQuestFocus() end
+    else
+        SelectSuperTrackedQuest(self)
     end
     QuestieCombatQueue:Queue(function()
         QuestieTracker:Update()

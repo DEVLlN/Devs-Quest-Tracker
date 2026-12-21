@@ -391,6 +391,37 @@ local function Grip(corner)
 	return g
 end
 
+-- Handle Escape before the game's cancel-action binding. A child only receives
+-- keys while the map is visible. Leave Blizzard's panel and bindings intact.
+function mod.SetupMapEscape(worldMap)
+	local keys = CreateFrame("Frame", nil, worldMap)
+	keys:Hide()
+	local function Arm()
+		if InCombatLockdown() then return end
+		keys:SetPropagateKeyboardInput(true)
+		keys:EnableKeyboard(true)
+		keys:Show()
+	end
+	keys:SetScript("OnKeyDown", function(self, key)
+		if key ~= "ESCAPE" or InCombatLockdown() or not worldMap:IsVisible() or mod.PadUI() then return end
+		if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then return end
+		if mod.IsSketching and mod:IsSketching() then return end
+		if ns.EscapeFrameShown() then return end
+		for i = 1, STATICPOPUP_NUMDIALOGS or 4 do
+			local popup = _G["StaticPopup" .. i]
+			if popup and popup:IsVisible() then return end
+		end
+
+		self:SetPropagateKeyboardInput(false)
+		-- Stay hidden if combat begins before propagation can be restored.
+		self:Hide()
+		C_Timer.After(0, Arm)
+		HideUIPanel(worldMap)
+	end)
+	ns.RegisterEvent(keys, "PLAYER_REGEN_ENABLED", Arm)
+	Arm()
+end
+
 function mod:SetupWindow(worldMap)
 	map = worldMap
 	moveAny = MoveAnyOn()
@@ -603,6 +634,7 @@ function mod:SetupWindow(worldMap)
 	-- an NPC's window. Both are read by the game's code that closes it (HideUIPanel, CloseSpecialWindows),
 	-- and a value OpenMap wrote taints that code: the map holds protected frames (the group members' pin),
 	-- so in combat its Hide was blocked and neither Escape nor M closed it, players' reports)
+	if ns.Client == "Forever" then mod.SetupMapEscape(map) end
 	map:HookScript("OnShow", function() mod.ChatOverMap() end)
 	map:HookScript("OnHide", function() maxRefitted = false mod.ChatOverMap() end)
 	-- Blizzard re-sizes the maximized map when the screen or UI scale changes

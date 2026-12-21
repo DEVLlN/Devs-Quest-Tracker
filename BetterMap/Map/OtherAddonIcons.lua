@@ -233,6 +233,18 @@ local function rareCell(c)
     return ("cell:%d:%d"):format(col, row), (rareNames[col+1] or "Marker "..col) .. " (style "..(row+1)..")"
 end
 
+local function rareGroup(id)
+    local col = id and tonumber(id:match("^RareScanner:cell:(%d+):"))
+    if not col or col > 14 then return end
+    return col < 6 and "creatures" or col < 11 and "treasures" or "events"
+end
+
+local catalogIDs = setmetatable({}, {__mode="k"})
+local function worldGroupSize(entry)
+    local group = entry and rareGroup(catalogIDs[entry])
+    return group and (mod.db.rareWorldSizes or {})[group] or 1
+end
+
 local function migrateCatalog(list)
     local keys = {}
     for key in pairs(list) do
@@ -286,6 +298,7 @@ local function remember(name,id,label,layer,atlas,file,crop)
     elseif not (entry.atlas or entry.file) and (atlas or file) then
         entry.atlas,entry.file,entry.crop = atlas,file,crop
     end
+    catalogIDs[entry] = key
     if preview then previews[entry] = preview end
     return entry
 end
@@ -363,7 +376,7 @@ local function identify(f,name)
     local id = (atlas and "atlas:" or file and "file:" or "pin:") .. raw
     if crop then id=id..(":%0.4f,%0.4f,%0.4f,%0.4f"):format(unpack(crop)) end
     local entry = catalog()[name..":"..id]
-    if entry then return entry end
+    if entry then catalogIDs[entry] = name..":"..id return entry end
     local label = tostring(raw):match("([^/\\]+)$") or tostring(raw)
     if type(raw)=="number" then label = (template or "Icon") .. " #" .. raw end
     label = label:gsub("PinTemplate",""):gsub("%.blp$",""):gsub("[_%-]"," "):gsub("(%l)(%u)","%1 %2")
@@ -509,7 +522,11 @@ apply = function(f,name)
     if name then
         opacity,size,priority = prefs(name)
         entry = markerType(f,name)
-        size = size * (entry and entry.size or 1) * (ns.MapStitch.MarkerFactor and ns.MapStitch.MarkerFactor("external") or 1)
+        if entry then
+            entry.onWorld = true
+            if mod.ObserveWorldMarker then mod.ObserveWorldMarker(f,entry) end
+        end
+        size = size * worldGroupSize(entry) * (entry and entry.size or 1) * (ns.MapStitch.MarkerFactor and ns.MapStitch.MarkerFactor("external") or 1)
         if entry and entry.hidden then opacity=0 end
         local s = ns.MapStitch
         local needsOrder = priority > 0 or flightPin(f) or (entry and entry.layer)
@@ -533,6 +550,12 @@ apply = function(f,name)
     if name and (size ~= 1 or zoomBase(f,name)) then watchSize(f,t,size) end
     t.sizing = true
     scaleAtCenter(f,t,size)
+    -- Some providers use single corner anchors instead of center offsets.
+    -- Resize those frames in place without scaling the anchor displacement.
+    if mod.SizeMarkerFrame and f.GetNumPoints then
+        local corner = f:GetNumPoints()==1 and f:GetPoint(1)~="CENTER"
+        mod.SizeMarkerFrame(f,corner and size or 1)
+    end
     t.sizing = nil
     order(f,t,name,priority)
     if not name then adjusted[f] = nil end
@@ -732,6 +755,7 @@ local function inspect(f,ctx,depth,source)
     if f:GetNumChildren() > 0 then enqueue(ctx,f,depth+1,name) end
 end
 
+local libraryPositions = setmetatable({}, {__mode="k"})
 local hbdSources = setmetatable({},{__mode="k"})
 -- An offscreen library pin can first enter view mid-pan, before a native
 -- holder exists. Reuse the registry owner without rescanning on each frame.
@@ -741,7 +765,7 @@ function mod.StyleMovingMarker(icon)
     if not name then return end
     local opacity, size = prefs(name)
     local entry = markerType(icon,name)
-    size = size * (entry and entry.size or 1) * (ns.MapStitch.MarkerFactor and ns.MapStitch.MarkerFactor("external") or 1)
+    size = size * worldGroupSize(entry) * (entry and entry.size or 1) * (ns.MapStitch.MarkerFactor and ns.MapStitch.MarkerFactor("external") or 1)
     if entry and entry.hidden then opacity=0 end
     if opacity == 1 and size == 1 and not adjusted[icon] then return end
     local t = adjusted[icon] or {}
@@ -771,7 +795,8 @@ local function hbd(ctx)
                 end
             end
             local icons = {}
-            for icon in pairs(lib.worldmapPins or {}) do
+            for icon,data in pairs(lib.worldmapPins or {}) do
+                libraryPositions[icon] = data
                 ctx.exclude[icon] = true
                 hbdSources[icon] = refs[icon]
                 icons[#icons+1] = icon
@@ -824,6 +849,7 @@ local function advance(ctx,limit,ms)
     syncTravel(ctx)
     -- Do not release unseen pins until a complete sweep has finished.
     -- A pooled frame can reappear after this sweep already passed its slot.
+    if mod.RefreshWorldCopies then mod.RefreshWorldCopies() end
     for f,t in pairs(adjusted) do
         if not ctx.seen[f] and (t.redrawn or 0) < ctx.id then pcall(release,f) end
     end
@@ -1130,12 +1156,29 @@ end
 local rare = "RareScanner"
 local transport = {boat=true, zeppelin=true, tram=true, portal=true, lift=true, airship=true}
 local function miniKey(name, id)
-    if name == rare or name == spf then return "addon:" .. (id or name) end
+    return "addon:" .. (id or name)
 end
 
 local function miniFactor(name, key)
     local icons = ns.MapIcons
     return icons.Size(true) * icons.Size(true, miniKey(name)) * (key and icons.Size(true, key) or 1)
+end
+
+local function sourceHidden(name)
+    local settings = mod.db.externalMarkers and mod.db.externalMarkers[name]
+    return settings and settings.miniHidden
+end
+
+local function sourceControl(name)
+    local function visible() return not sourceHidden(name) end
+    return {get=visible, storedVisible=visible, set=function(_, shown)
+        local db = mod.db
+        db.externalMarkers = db.externalMarkers or {}
+        local settings = db.externalMarkers[name] or {}
+        db.externalMarkers[name] = settings
+        settings.miniHidden = not shown
+        mod.RefreshMinimapMarkers(miniKey(name))
+    end}
 end
 
 local flightKey = spf .. ":flight"
@@ -1152,7 +1195,7 @@ function mod.RefreshFlightMinimap()
     if not (flightAvailable() and mod.db and mod.char and Questie and Questie.db and Questie.db.profile) then return end
     ns.OutOfCombat(flightSizeKey, function()
         local e = catalog()[flightKey]
-        local shown = not (e and e.miniHidden) and flightUnblocked()
+        local shown = not sourceHidden(spf) and not (e and e.miniHidden) and flightUnblocked()
         mod.DrawFlightMinimap(mod.QuestieModule(), shown and 16 * miniFactor(spf, flightSizeKey))
     end)
 end
@@ -1170,6 +1213,28 @@ local function flightControl(e)
     }
 end
 
+-- Leave placement and Show/Hide to the owner. Restore the original alpha
+-- and mouse state when a pooled frame changes to a visible style.
+local mutedMini = setmetatable({}, {__mode="k"})
+local function minimapVisibility(pin, hidden)
+    local state = mutedMini[pin]
+    if not hidden and not state then return end
+    state = state or {}
+    local mouse
+    if hidden then mouse = false end
+    change(pin,state,"alpha",pin.GetAlpha,pin.SetAlpha,hidden and 0 or nil)
+    change(pin,state,"mouse",pin.IsMouseEnabled,pin.EnableMouse,mouse)
+    mutedMini[pin] = hidden and state or nil
+end
+
+local function markerControl(e, key)
+    local function visible() return not e.miniHidden end
+    return {get=visible, storedVisible=visible, set=function(_, shown)
+        e.miniHidden = not shown
+        mod.RefreshMinimapMarkers(key)
+    end}
+end
+
 local rareSizes = setmetatable({}, {__mode="k"})
 local function rareOwner(ref)
     return type(ref) == "table" and ref.RefreshEntityState and ref.RemoveAllOverlays and ref.AddGuide
@@ -1182,16 +1247,20 @@ local function styleRare(pin)
     if not tex or not tex.GetSize or not tex.SetSize then return end
     -- Read the current crop, even on hidden pooled pins. RefreshEntityState
     -- can repaint the texture without replacing pin.POI.
-    local key
+    local key, entry
     if tex.GetTexCoord then
         local left, top, _, bottom, right = tex:GetTexCoord()
         local cell, label = rareCell({left, right, top, bottom})
         if cell then
-            remember(rare, cell, label, nil, nil, rareSheet, {left, right, top, bottom})
+            entry = remember(rare, cell, label, nil, nil, rareSheet, {left, right, top, bottom})
             key = miniKey(rare, rare .. ":" .. cell)
         end
     end
+    local group = entry and rareGroup(catalogIDs[entry])
+    local hidden = group and (mod.db.rareMiniHidden or {})[group]
+    minimapVisibility(pin, sourceHidden(rare) or hidden or (entry and entry.miniHidden))
     local factor = miniFactor(rare, key)
+    if group then factor = factor * ns.MapIcons.Size(true,"addon:RareScanner:group:"..group) end
     -- RareScanner sets its own Texture scale on every acquisition. Change
     -- dimensions instead, preserving that scale, the hit frame and its anchor.
     local width, height = tex:GetSize()
@@ -1208,23 +1277,120 @@ local function styleRare(pin)
     rareSizes[tex] = factor ~= 1 and base or nil
 end
 
-local hookedPins
-local function refreshRare()
-    local pins = Library("HereBeDragons-Pins-2.0")
-    if not pins or not pins.minimapPinRegistry then return end
-    if hookedPins ~= pins and hooksecurefunc and pins.AddMinimapIconWorld then
-        hookedPins = pins
-        hooksecurefunc(pins, "AddMinimapIconWorld", function(_, ref, pin)
-            if not rareOwner(ref) then return end
-            if InCombatLockdown() then ns.OutOfCombat("rareMinimapSizes", refreshRare)
-            else styleRare(pin) end
-        end)
+-- Use the same artwork identity on both surfaces. Keep dimensions separate
+-- from scale so HereBeDragons can continue to position the frame by its center.
+local dimensions = setmetatable({}, {__mode="k"})
+function mod.SizeMarkerFrame(pin, factor)
+    if not pin.GetSize or not pin.SetSize then return end
+    local saved = dimensions[pin]
+    if factor == 1 and not saved then return end
+    local w,h = pin:GetSize()
+    if not w or not h or w <= 0 or h <= 0 then return end
+    if saved and saved.w == w and saved.h == h then w,h = saved.x,saved.y end
+    if not saved or saved.factor ~= factor or saved.x ~= w or saved.y ~= h then
+        pin:SetSize(w*factor,h*factor)
+        local a,b = pin:GetSize()
+        dimensions[pin] = factor ~= 1 and {x=w,y=h,w=a,h=b,factor=factor} or nil
     end
-    for ref, entries in pairs(pins.minimapPinRegistry) do
-        if rareOwner(ref) then
-            for pin in pairs(entries) do styleRare(pin) end
+end
+
+local miniRecords = setmetatable({}, {__mode="k"})
+local worldCopies, copySet = {},nil
+function mod.RefreshWorldCopies()
+    if not watchedMap or not watchedMap:IsShown() or InCombatLockdown() or not mod.IsStitched() then return end
+    if not next(worldCopies) and not next(miniRecords) then return end
+    local S = ns.MapStitch
+    local keep = {}
+    for original,rec in pairs(miniRecords) do
+        local entry = rec.entry
+        local pos = rec.lib.minimapPins and rec.lib.minimapPins[original]
+        if pos and entry.projectWorld and not entry.onWorld and not entry.hidden and pos.instanceID and pos.x and pos.y then
+            local opacity,size = prefs(entry.source)
+            local u,v = S.FromYards(pos.instanceID,pos.y,pos.x)
+            local file = entry.file or previews[entry]
+            if u and v and opacity>0 and (entry.atlas or file) then
+                copySet = copySet or S.PinSet("addonCopies",0,2)
+                local pin = worldCopies[original]
+                if pin and pin.data ~= entry then S.RemovePin(copySet,pin) pin=nil end
+                if not pin then
+                    pin=S.AddPin(copySet,u,v,{atlas=entry.atlas,texture=file,coords=entry.crop,size=16},entry)
+                    pin:EnableMouse(false)
+                    worldCopies[original]=pin
+                else S.MovePin(copySet,pin,u,v) end
+                pin:SetAlpha(opacity)
+                pin:SetSize(16*size*(entry.size or 1),16*size*(entry.size or 1))
+                keep[original]=true
+            end
         end
     end
+    for original,pin in pairs(worldCopies) do
+        if not keep[original] then S.RemovePin(copySet,pin) worldCopies[original]=nil end
+    end
+end
+
+local function styleRegistered(lib,ref, pin)
+    if not pin or not editable(pin) then return end
+    miniRecords[pin]=nil
+    if rareOwner(ref) then return styleRare(pin) end
+    local name = type(ref) == "string" and ref or type(ref) == "table" and (ref.addonName or ref.name)
+    name = record(name or owner(pin) or "HereBeDragons")
+    if not name then return end
+    local entry = markerType(pin,name)
+    local id = entry and catalogIDs[entry]
+    if entry then
+        entry.onMinimap = true
+        if lib.minimapPins and lib.minimapPins[pin] then
+            miniRecords[pin]={entry=entry,lib=lib}
+            entry.canProjectWorld=true
+        end
+    end
+    minimapVisibility(pin, sourceHidden(name) or (entry and entry.miniHidden))
+    mod.SizeMarkerFrame(pin, miniFactor(name, id and miniKey(name,id)))
+end
+
+-- Direct minimap providers sometimes bypass the pins library. Only accept
+-- small positioned markers with a known owner, never toolbar/launcher buttons.
+local registered = setmetatable({}, {__mode="k"})
+local function inspectMinimapPin(pin)
+    if registered[pin] or pin.POI or pin.omIconKey or pin.questId or pin.questID or not editable(pin) then return end
+    if not ((pin.mapX and pin.mapY) or (pin.uiMapID and pin.x and pin.y)) then return end
+    if not pin.GetWidth or pin:GetWidth()>160 or not pin:IsShown() then return end
+    local name = owner(pin)
+    if not name or name == spf or name == rare then return end
+    styleRegistered(empty,name,pin)
+end
+
+local function scanDirectPins()
+    local host = _G.Minimap
+    if host and host.GetChildren then
+        for _,pin in ipairs({host:GetChildren()}) do pcall(inspectMinimapPin,pin) end
+    end
+end
+
+local hookedPins = setmetatable({}, {__mode="k"})
+local function refreshRegistered()
+    local function scan(pins)
+        if not pins or not pins.minimapPinRegistry then return end
+        if not hookedPins[pins] and hooksecurefunc and pins.AddMinimapIconWorld then
+            hookedPins[pins] = true
+            hooksecurefunc(pins, "AddMinimapIconWorld", function(_, ref, pin)
+                registered[pin]=true
+                if InCombatLockdown() then ns.OutOfCombat("registeredMinimapPins", refreshRegistered)
+                else pcall(styleRegistered,pins,ref,pin) end
+            end)
+        end
+        for ref, entries in pairs(pins.minimapPinRegistry) do
+            if type(entries) == "table" then
+                for pin in pairs(entries) do registered[pin]=true pcall(styleRegistered,pins,ref,pin) end
+            end
+        end
+    end
+    local primary = Library("HereBeDragons-Pins-2.0")
+    scan(primary)
+    for key,lib in pairs(mod.OwnPinLibs and mod.OwnPinLibs() or {}) do
+        if lib ~= primary and key ~= mod.QUESTIE_MODULE and key ~= "HereBeDragonsQuestie-Pins-2.0" then scan(lib) end
+    end
+    scanDirectPins()
 end
 
 -- Shortest Path pools transport and town pins together. Its renderer sizes
@@ -1255,6 +1421,15 @@ local function refreshTransport()
             end
             local kind = entry and entry.kind
             local key = transport[kind] and miniKey(spf, spf .. ":" .. kind)
+            local marker = key and catalog()[spf .. ":" .. kind]
+            if not key and entry and entry.service then
+                marker = markerType(pin,spf)
+                if marker and catalogIDs[marker] then
+                    marker.onMinimap = true
+                    key = miniKey(spf,catalogIDs[marker])
+                end
+            end
+            minimapVisibility(pin, sourceHidden(spf) or (marker and marker.miniHidden))
             local factor = key and base * ns.MapIcons.Size(true, key) or base
             adjustTransport(pin.Texture, factor)
             adjustTransport(pin.HighlightTexture, factor)
@@ -1262,20 +1437,193 @@ local function refreshTransport()
     end
 end
 
+-- Only project markers that have actual world coordinates. These copies are
+-- opt-in, and disappear when an addon starts supplying its own minimap art.
+local observed = setmetatable({}, {__mode="k"})
+local nativeKeys = {}
+local projected, projectionTimer = {}, nil
+local stitched = {dungeons=true,boats=true,zeppelins=true,userpins=true,waypoint=true,
+    corpse=true,ping=true,friends=true,group=true,explore=true,exploreCount=true}
+
+local function projectable(pin, key, entry, u, v)
+    observed[pin] = nil
+    if not u or not v or (ns.Safe and not ns.Safe.Finite(u,v)) then return end
+    local atlas,file,crop = art(pin.Texture or pin.Icon or pin.icon or pin.texture or pin)
+    if not atlas and not file and entry then atlas,file,crop = entry.atlas,entry.file or previews[entry],entry.crop end
+    if not atlas and not file and pin.GetRegions then
+        for _,r in ipairs({pin:GetRegions()}) do
+            if r.GetTexture and (not r.GetDrawLayer or r:GetDrawLayer() ~= "HIGHLIGHT") then
+                atlas,file,crop = art(r)
+                if atlas or file then break end
+            end
+        end
+    end
+    if not atlas and not file then return end
+    observed[pin] = {key=key, entry=entry, u=u,v=v, look={atlas=atlas,texture=file,coords=crop}}
+    if entry then entry.canProject = true end
+end
+
+local function markerPosition(pin)
+    local pos = libraryPositions[pin]
+    if type(pos)=="table" and pos.instanceID and pos.x and pos.y then
+        return ns.MapStitch.FromYards(pos.instanceID,pos.y,pos.x)
+    end
+    if pin.view and pin.view.mapID and pin.mapX and pin.mapY then
+        return mod.ToWorld(pin.view.mapID,pin.mapX,pin.mapY)
+    end
+    if mod.ExternalPinWorld then
+        local u,v = mod.ExternalPinWorld(pin)
+        if u and v then return u,v end
+    end
+    -- Anonymous texture regions can still be located on the map canvas.
+    local c = watchedCanvas
+    if not c or not watchedMap or not pin.GetCenter or not c.GetLeft then return end
+    local x,y = pin:GetCenter()
+    if not x or not y or not c:GetLeft() or not c:GetTop() or c:GetWidth()<=0 or c:GetHeight()<=0 then return end
+    local scale = pin:GetEffectiveScale()/c:GetEffectiveScale()
+    local a,b = (x*scale-c:GetLeft())/c:GetWidth(),(c:GetTop()-y*scale)/c:GetHeight()
+    if a>=0 and a<=1 and b>=0 and b<=1 then return mod.ToWorld(watchedMap:GetMapID(),a,b) end
+end
+
+function mod.ObserveWorldMarker(pin,entry)
+    observed[pin] = nil
+    local id = catalogIDs[entry]
+    if not id or entry.onMinimap or id == flightKey or id:match("^RareScanner:cell:")
+        or transport[id:match("^ShortestPathForever:(.+)$")] then return end
+    local ok,u,v = pcall(markerPosition,pin)
+    if ok and u and v then projectable(pin,miniKey(entry.source,id),entry,u,v) end
+end
+
+function mod.NativeMarkerStyle(pin,kind,u,v)
+    if not editable(pin) then return end
+    observed[pin] = nil
+    local key = kind == "icons" and "dungeons" or kind
+    if kind == "questAreas" or kind == "active" or kind == "offer" then return end
+    if pin.pinTemplate and pin.pinTemplate:find("Blob") then return end
+    mod.SizeMarkerFrame(pin,ns.MapIcons.Size(false,key))
+    if not stitched[key] and kind ~= "flight" then
+        projectable(pin,key,nil,u,v)
+    end
+end
+
+local function drawProjected()
+    if InCombatLockdown() then return end
+    local S = ns.MapStitch
+    local hbd = mod.QuestieModule and mod.QuestieModule()
+    if not hbd or not hbd.AddMinimapIconWorld or not S or not S.ToYards then return end
+    local px,py,_,cont = UnitPosition("player")
+    if ns.Safe and not ns.Safe.Finite(px,py) then px,py=nil,nil end
+    local used = 0
+    local function place(u,v,look,factor,count)
+        if not px or not py or not cont or not look or not u or not v then return end
+        local x,y = S.ToYards(cont,u,v)
+        if not x or not y or math.abs(x-px)>600 or math.abs(y-py)>600 then return end
+        used = used+1
+        local pin = projected[used]
+        if not pin then
+            pin = CreateFrame("Frame",nil,hbd.Minimap)
+            pin.Icon = pin:CreateTexture(nil,"ARTWORK")
+            pin.Icon:SetAllPoints()
+            projected[used] = pin
+        end
+        if pin.look ~= look then
+            S.Look(pin.Icon,look)
+            pin.look = look
+        end
+        if count and not pin.count then
+            pin.count = pin:CreateFontString(nil,"OVERLAY","GameFontNormalSmall")
+            pin.count:SetPoint("CENTER")
+        end
+        if pin.count then pin.count:SetText(count or "") pin.count:SetScale(factor) end
+        local size = 16*factor
+        pin:SetSize(size,size)
+        if pin.x ~= x or pin.y ~= y or pin.cont ~= cont then
+            hbd:AddMinimapIconWorld(projected,pin,cont,y,x,false)
+            pin.x,pin.y,pin.cont = x,y,cont
+        end
+    end
+    local enabled = mod.db.projectedMinimap or {}
+    for key,on in pairs(enabled) do
+        if on and S.GetPinSet then
+            local factor = ns.MapIcons.Size(true)*ns.MapIcons.Size(true,"addon:BetterMap:"..key)
+            local function drawSet(set)
+                if not set then return end
+                for _,pin in ipairs(set.pins) do
+                    place(pin.u,pin.v,pin.look,factor,pin.omCount and pin.omCount:GetText())
+                end
+            end
+            if key == "explore" then
+                for id,set in pairs(S.PinSets()) do
+                    if id:match("^explore%d+$") then drawSet(set) end
+                end
+            else drawSet(S.GetPinSet(key)) end
+        end
+    end
+    for pin,data in pairs(observed) do
+        local e = data.entry
+        if e and e.projectMini and not e.onMinimap and not sourceHidden(e.source) then
+            place(data.u,data.v,data.look,miniFactor(e.source,data.key))
+        elseif not e and enabled[data.key] then
+            place(data.u,data.v,data.look,ns.MapIcons.Size(true)*ns.MapIcons.Size(true,"addon:BetterMap:"..data.key))
+        end
+    end
+    for i=used+1,#projected do
+        local pin = projected[i]
+        if pin.cont then hbd:RemoveMinimapIcon(projected,pin) pin.cont=nil end
+    end
+end
+
+function mod.RefreshProjectedMarkers()
+    local active = next(mod.db.projectedMinimap or {})
+    if not active then
+        for _,e in pairs(mod.db.markerCatalog or {}) do
+            if e.projectMini and not e.onMinimap then active=true break end
+        end
+    end
+    if active and not projectionTimer then projectionTimer=C_Timer.NewTicker(1,drawProjected)
+    elseif not active and projectionTimer then projectionTimer:Cancel() projectionTimer=nil end
+    if active or #projected>0 then drawProjected() end
+end
+
+local function projectionControl(key,entry)
+    local function visible()
+        if entry then return not not entry.projectMini end
+        return not not (mod.db.projectedMinimap or {})[key]
+    end
+    return {get=visible, storedVisible=visible, projected=true, set=function(_,shown)
+        if entry then entry.projectMini=shown entry.miniHidden=not shown
+        else
+            mod.db.projectedMinimap = mod.db.projectedMinimap or {}
+            mod.db.projectedMinimap[key] = shown or nil
+        end
+        mod.RefreshProjectedMarkers()
+    end}
+end
+
 function mod.RefreshMinimapMarkers(key)
     if not (ns.MapIcons and Questie and Questie.db and Questie.db.profile and mod.db) then return end
     ns.OutOfCombat(key or "addonMinimapSizes", function()
         local source = type(key) == "string" and key:match("^addon:([^:]+)")
-        if source ~= spf then refreshRare() end
+        if source ~= spf then refreshRegistered() end
+        mod.RefreshProjectedMarkers()
         if source == rare then return end
         if not key or key == miniKey(spf) or key == flightSizeKey then mod.RefreshFlightMinimap() end
-        local custom = miniFactor(spf) ~= 1
+        local custom = sourceHidden(spf) or miniFactor(spf) ~= 1
         for kind in pairs(transport) do
-            if ns.MapIcons.Size(true, miniKey(spf, spf .. ":" .. kind)) ~= 1 then custom = true break end
+            local id = spf .. ":" .. kind
+            local marker = catalog()[id]
+            if (marker and marker.miniHidden) or ns.MapIcons.Size(true, miniKey(spf, id)) ~= 1 then custom = true break end
         end
         local host = _G.ShortestPathForeverMinimapPins
+        if host and not custom then
+            for id,e in pairs(catalog()) do
+                if e.source == spf and e.onMinimap and (e.miniHidden or ns.MapIcons.Size(true,miniKey(spf,id)) ~= 1) then
+                    custom = true break
+                end
+            end
+        end
         local monitor = host and (custom or ns.BindTerrainWorld)
-        if monitor or (host and next(spfStyles)) then refreshTransport() end
+        if monitor or (host and (ticker or next(spfStyles))) then refreshTransport() end
         -- This pool reuses a marker for different destinations without a callback.
         if monitor and not ticker then
             ticker = C_Timer.NewTicker(0.25, function()
@@ -1290,6 +1638,9 @@ end
 
 local miniEvents = {}
 ns.RegisterEvent(miniEvents, "PLAYER_ENTERING_WORLD", function() mod.RefreshMinimapMarkers() end)
+ns.RegisterEvent(miniEvents, "ZONE_CHANGED_NEW_AREA", function()
+    if mod.db and Questie and Questie.db and Questie.db.profile then ns.OutOfCombat("directMinimapMarkers",scanDirectPins) end
+end)
 -- Wait for Shortest Path's taxi scan. Closing the world map also picks up
 -- discoveries the player changed there by hand.
 local function afterFlightChange()
@@ -1369,7 +1720,13 @@ local function addSources(groups)
             get=function() return not mod.db.hideExternalMarkers end,
             set=function(_,v) mod.db.hideExternalMarkers=not v changed() end},
         reset={type="button",order=2,width="half",btnLabel="Reset world map styles",
-            func=function() mod.db.externalMarkers={} mod.db.hideExternalMarkers=nil changed() end},
+            func=function()
+                for name,settings in pairs(mod.db.externalMarkers or {}) do
+                    mod.db.externalMarkers[name] = settings.miniHidden and {miniHidden=true} or nil
+                end
+                mod.db.hideExternalMarkers=nil
+                changed()
+            end},
         hint={type="text",order=3,width="full",description="Open the map to discover sources, then return here. Higher priority draws above lower priority. Fixed artwork may ignore size or priority. Protected pins stay under their addon's control."}
     }}
     for index,name in ipairs(names) do
@@ -1452,6 +1809,7 @@ end
 
 function ns.MapIconEntries(native)
     if mod.DiscoverMapIcons then mod.DiscoverMapIcons() end
+    if mod.db and ns.MapIcons and Questie and Questie.db and Questie.db.profile and InCombatLockdown and not InCombatLockdown() then refreshRegistered() end
     if mod.db and (sources[spf] or _G.ShortestPathForever or (C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded(spf))) then
         remember(spf,"zeppelin",titles.zeppelin,"boats",nil,"Interface\\AddOns\\ShortestPathForever\\media\\Zeppelin")
         remember(spf,"boat",titles.boat,"boats","flightmasterferry")
@@ -1469,7 +1827,20 @@ function ns.MapIconEntries(native)
         local list = sections[e.section]
         list[#list + 1] = e
     end
+    for _,spec in ipairs(ns.MapIcons and ns.MapIcons.WorldMarkerRows or {}) do
+        if spec[1] ~= "questAreas" then nativeKeys[spec[1]]=true end
+    end
     for _, e in ipairs(native) do
+        local id = e.markerID
+        local key = e.sizeKey or id
+        if not e.mini and (stitched[key] or nativeKeys[key]) then
+            local copy = {}
+            for k,v in pairs(e) do copy[k]=v end
+            e = copy
+            e.sizeKey = key
+            e.mini = projectionControl(key)
+            e.miniSizeKey = "addon:BetterMap:"..key
+        end
         if e.betterFlight then
             local control = e.control
             -- A partial selection is checked so one click always hides remaining pins.
@@ -1498,9 +1869,28 @@ function ns.MapIconEntries(native)
     local gathering = item("gather","showWorldMapIcons")
     if gathering then gathering.gathering = true end
     add("Gathering", "Gathering nodes", "GatherMate2", gathering)
-    add("World map markers", "Rare creatures", "RareScanner", item("rare","displayNpcIcons"))
-    add("World map markers", "Treasures", "RareScanner", item("rare","displayContainerIcons"))
-    add("World map markers", "Events", "RareScanner", item("rare","displayEventIcons"))
+    local function rareCategory(label,group,field)
+        local option = item("rare",field)
+        if not option then return end
+        local key = "addon:RareScanner:group:"..group
+        option.getSize = function() return (mod.db.rareWorldSizes or {})[group] or 1 end
+        option.setSize = function(value)
+            mod.db.rareWorldSizes = mod.db.rareWorldSizes or {}
+            mod.db.rareWorldSizes[group] = value
+            changed()
+        end
+        add("World map markers",label,rare,option,key,{
+            get=function() return not (mod.db.rareMiniHidden or {})[group] end,
+            set=function(_,shown)
+                mod.db.rareMiniHidden = mod.db.rareMiniHidden or {}
+                mod.db.rareMiniHidden[group] = not shown
+                mod.RefreshMinimapMarkers(key)
+            end,
+        })
+    end
+    rareCategory("Rare creatures","creatures","displayNpcIcons")
+    rareCategory("Treasures","treasures","displayContainerIcons")
+    rareCategory("Events","events","displayEventIcons")
     add("Navigation and players", "Route markers", "ShortestPathForever", item("shortestPath","mapMarks"))
     local categories = {
         ForeverFishing = {"Gathering", "Fishing markers"},
@@ -1524,7 +1914,7 @@ function ns.MapIconEntries(native)
             visible.getSize = function() return size.get() / 100 end
             visible.setSize = function(v) size.set(nil, math.floor(v * 100 + 0.5)) end
         end
-        add(category[1],category[2],name,visible,miniKey(name))
+        add(category[1],category[2],name,visible,miniKey(name),sourceControl(name))
     end
     local found = {}
     for key in pairs(list) do
@@ -1543,9 +1933,15 @@ function ns.MapIconEntries(native)
         local mini, toggle
         if key == flightKey and flightAvailable() then
             mini, toggle = flightSizeKey, flightControl(e)
-        elseif key:match("^RareScanner:cell:") or transport[key:match("^ShortestPathForever:(.+)$")] then
+        elseif e.onMinimap or key:match("^RareScanner:cell:") or transport[key:match("^ShortestPathForever:(.+)$")] then
             mini = miniKey(e.source, key)
+            toggle = markerControl(e, mini)
+        elseif key ~= flightKey and (e.canProject or e.atlas or e.file or previews[e]) then
+            mini = miniKey(e.source,key)
+            toggle = projectionControl(key,e)
         end
+        local copy = e.canProjectWorld and not e.onWorld
+        local function worldVisible() return not e.hidden and (not copy or not not e.projectWorld) end
         local preview=""
         local file = e.file or previews[e]
         if e.atlas then preview="|A:"..e.atlas..":18:18|a "
@@ -1559,11 +1955,15 @@ function ns.MapIconEntries(native)
         end
         add(e.layer=="flight" and "Flight masters" or e.layer and "Places and travel" or (category and category[1]) or "World map markers",
             preview..e.label,e.source,{
-                get=function() return not e.hidden and prefs(e.source)>0 and not (e.source==spf and mod.db.hideShortestPathMarks) end,
+                get=function() return worldVisible() and prefs(e.source)>0 and not (e.source==spf and mod.db.hideShortestPathMarks) end,
                 enabled=function() return prefs(e.source)>0 and not (e.source==spf and mod.db.hideShortestPathMarks) end,
-                set=function(_,v) e.hidden=not v changed() end,
+                set=function(_,v)
+                    if copy then e.projectWorld=v end
+                    e.hidden=not v
+                    changed()
+                end, projected=copy,
                 catalogKey=key, oldLabels=e.oldLabels,
-                storedVisible=function() return not e.hidden end,
+                storedVisible=worldVisible,
                 getSize=function() return e.size or 1 end,
                 setSize=function(v) e.size=v changed() end,
             }, mini, toggle)
