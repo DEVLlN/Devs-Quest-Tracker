@@ -443,10 +443,23 @@ local function onCanvas(f)
     return false
 end
 
+-- Standalone outdoor maps use native pins. Never project stitched zones onto them.
+local function markerMap()
+    if mod.IsStitched() then return true end
+    local id = watchedMap and watchedMap:GetMapID()
+    if id then
+        for _, away in pairs(ns.MapStitch.AWAY_MAP or {}) do
+            if id == away then return true end
+        end
+    end
+    return false
+end
+local styleAwayRares
+
 local function redraw(f)
     local t = adjusted[f]
     if (t and t.writing) or not watchedMap or InCombatLockdown() or not watchedMap:IsShown()
-        or mod.OwnViewOn() or not mod.IsStitched() or not editable(f) or not f:IsShown() then return end
+        or mod.OwnViewOn() or not markerMap() or not editable(f) or not f:IsShown() then return end
     if not onCanvas(f) then return end
     local name = record(providerName(f.dataProvider) or f.addonName or f.addOnName or watched[f])
     if not name then return end
@@ -473,7 +486,7 @@ local apply
 local sizeHooks = setmetatable({}, {__mode="k"})
 local function canResize(f)
     return watchedMap and watchedMap:IsShown() and not InCombatLockdown() and editable(f)
-        and not mod.OwnViewOn() and mod.IsStitched() and f:IsShown() and onCanvas(f)
+        and not mod.OwnViewOn() and markerMap() and f:IsShown() and onCanvas(f)
 end
 
 local function sizeShown(f)
@@ -808,7 +821,7 @@ end
 
 local function beginScan(canvas)
     scanId = scanId + 1
-    local ctx = {id=scanId,flights={},docks={},seen={},exclude={},views={},poolOwners={},queue={},index=1}
+    local ctx = {canvas=canvas,id=scanId,flights={},docks={},seen={},exclude={},views={},poolOwners={},queue={},index=1}
     if canvas then
         local root,pins,chart = ns.MapStitch.Roots()
         ctx.exclude[root or false],ctx.exclude[pins or false],ctx.exclude[chart or false] = true,true,true
@@ -846,6 +859,7 @@ local function advance(ctx,limit,ms)
         count = count+1
         if limit and (count >= limit or (start and count%8 == 0 and debugprofilestop()-start >= ms)) then return false end
     end
+    if ctx.canvas and styleAwayRares then pcall(styleAwayRares) end
     syncTravel(ctx)
     -- Do not release unseen pins until a complete sweep has finished.
     -- A pooled frame can reappear after this sweep already passed its slot.
@@ -946,6 +960,17 @@ local function watchRareScanner(map, driver)
         end
     end
 
+    -- RareScanner owns a separate canvas that a normal sweep can miss.
+    styleAwayRares = function()
+        if not rs or not rs.dataProviders[provider] or mod.IsStitched() or not markerMap()
+            or rs:GetMapID() ~= map:GetMapID() or mod.OwnViewOn() or InCombatLockdown() then return end
+        for _, template in ipairs({entity, group}) do
+            for pin in rs:EnumeratePinsByTemplate(template) do
+                if pin.POI then style(pin) end
+            end
+        end
+    end
+
     local function native()
         -- RefreshAllData releases all four templates before it draws. Never
         -- release a second time, as those frames may now belong to a new POI.
@@ -955,6 +980,7 @@ local function watchRareScanner(map, driver)
         host, dirty, delay = id, true, 0
         if not map:IsShown() or not mod.IsStitched() or mod.OwnViewOn() or InCombatLockdown() then
             cache, host = {}, nil
+            if map:IsShown() then styleAwayRares() end
             return
         end
         local rows = {}
@@ -1012,7 +1038,7 @@ local function watchRareScanner(map, driver)
         if InCombatLockdown() or mod.OwnViewOn() then dirty = true return end
         delay = delay - dt
         if not provider then
-            if delay > 0 or not mod.IsStitched() then return end
+            if delay > 0 or not markerMap() then return end
             delay = 1
             bind()
             if not provider then return end
@@ -1092,7 +1118,7 @@ function mod.WatchExternalMarkers(map,canvas,refresh)
     end
     driver:SetScript("OnUpdate",function(_,dt)
         if InCombatLockdown() or mod.OwnViewOn() then reset() return end
-        if not mod.IsStitched() then
+        if not markerMap() then
             if routeView or next(adjusted) then mod.ScanExternalMarkers(nil) end
             reset()
             return
@@ -1129,7 +1155,7 @@ function mod.WatchExternalMarkers(map,canvas,refresh)
         ns.OutOfCombat("ExternalMarkerCleanup",function() if not map:IsShown() then mod.ScanExternalMarkers(nil) end end)
     end)
     mod.DiscoverMapIcons = function()
-        if map:IsShown() and mod.IsStitched() and not InCombatLockdown() and not mod.OwnViewOn() then
+        if map:IsShown() and markerMap() and not InCombatLockdown() and not mod.OwnViewOn() then
             reset()
             mod.ScanExternalMarkers(canvas)
             dirty,elapsed,lastMap = false,0,map:GetMapID()
@@ -1139,7 +1165,7 @@ function mod.WatchExternalMarkers(map,canvas,refresh)
         ns.OutOfCombat("ExternalMarkerRefresh",function()
             reset()
             if not mod.OwnViewOn() then
-                mod.ScanExternalMarkers(map:IsShown() and mod.IsStitched() and canvas or nil)
+                mod.ScanExternalMarkers(map:IsShown() and markerMap() and canvas or nil)
                 dirty,elapsed,lastMap = false,0,map:GetMapID()
             end
             refresh()

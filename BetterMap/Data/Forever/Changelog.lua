@@ -2,6 +2,9 @@
 local _, ns = ...
 
 ns.MapChangelog = {
+    { version = "v12.15.17", date = "2026-12-23", heads = { [1] = "Zephras Isle" }, items = {
+        "Zephras Isle now respects world map icon visibility and size settings for RareScanner and other supported addon markers.",
+    } },
     { version = "v12.15.16", date = "2026-12-21", heads = { [1] = "Map icons" }, items = {
         "Choose world map and minimap visibility and sizes independently for more Blizzard, Better Map and detected addon markers. Expand a row to change sizes.",
         "Optional copies start off. Open the world map to discover locations. Protected markers and tracking filters without editable artwork have limited controls.",

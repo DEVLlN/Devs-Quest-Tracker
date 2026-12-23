@@ -510,7 +510,7 @@ describe("Other addon icon controls", function()
         assert.equal(.8, pin.scale)
     end)
 
-    it("keeps RareScanner pins from both visible zones through a host change without moving waypoint data", function()
+    local function exerciseRareScanner(island)
         local env, mod = getfenv(build), namespace:GetModule("worldmap")
         local function noop() end
         local function yes() return true end
@@ -524,7 +524,7 @@ describe("Other addon icon controls", function()
         end
         local driver = {HookScript = hook, SetScript = function(self, k, fn) self[k] = fn end}
         local canvas = {GetNumRegions = function() return 0 end, GetChildren = noop}
-        local host, center, filtered = 1412, .5, false
+        local host, center, filtered = island and 2521 or 1412, .5, false
         local map = {GetMapID = function() return host end, HookScript = hook, IsShown = yes}
         local rs = {GetMapID = map.GetMapID, pins = {}}
         local dp = {GetMap = function() return rs end}
@@ -540,6 +540,17 @@ describe("Other addon icon controls", function()
         end
         function rs:AcquirePin(template, poi)
             local pin = {pinTemplate = template, POI = poi, x = poi.x, y = poi.y, IsShown = yes, ApplyCurrentPosition = noop}
+            if island then
+                pin.alpha, pin.scale = 1, 1
+                pin.GetAlpha = function() return pin.alpha end
+                pin.SetAlpha = function(_,v) pin.alpha=v end
+                pin.GetScale = function() return pin.scale end
+                pin.SetScale = function(_,v) pin.scale=v end
+                pin.GetNumPoints = function() return 1 end
+                pin.GetPoint = function() return "CENTER",nil,"CENTER",0,0 end
+                pin.Texture = {GetTexture=function() return -15 end,
+                    GetTexCoord=function() return 0,0,0,1/16,1/16,0,1/16,1/16 end}
+            end
             self.pins[pin] = true
             return pin
         end
@@ -550,7 +561,7 @@ describe("Other addon icon controls", function()
             self:RemoveAllData()
             local m = self:GetMap()
             local id = m:GetMapID()
-            if id == 1412 or (id == 1413 and not filtered) then
+            if id == 2521 or id == 1412 or (id == 1413 and not filtered) then
                 m:AcquirePin("RSEntityPinTemplate", {mapID = id, x = .25, y = .6})
             end
         end
@@ -566,6 +577,12 @@ describe("Other addon icon controls", function()
         env.C_Map = {GetMapChildrenInfo = function() return {{mapID = 1412}, {mapID = 1413}} end}
         env.Enum = {UIMapType = {Zone = 3}}
         env.hooksecurefunc, env.InCombatLockdown, env.CreateFrame = hook, noop, function() return driver end
+        local entry = {source="RareScanner",hidden=true,size=.5}
+        if island then
+            namespace.MapStitch.AWAY_MAP = {[2991]=2521}
+            mod.IsStitched = function() return false end
+            mod.db.markerCatalog = {["RareScanner:cell:0:0"]=entry}
+        end
         local function verify(both)
             local seen = {}
             for pin in pairs(rs.pins) do
@@ -581,6 +598,24 @@ describe("Other addon icon controls", function()
         dp:RefreshAllData()
         mod.WatchExternalMarkers(map, canvas, noop)
         driver:OnUpdate(.1)
+        if island then
+            local function check(alpha)
+                local pin = assert(next(rs.pins))
+                assert.is_nil(next(rs.pins,pin))
+                assert.equal(alpha,pin.alpha)
+                assert.equal(.5,pin.scale)
+                assert.equal(.25,pin.x)
+            end
+            check(0)
+            dp:RefreshAllData()
+            driver:OnUpdate(2)
+            check(0)
+            entry.hidden=false
+            mod.RefreshExternalMarkers()
+            check(1)
+            assert.equal(2,queries)
+            return
+        end
         verify(true)
         host = 1413
         dp:RefreshAllData()
@@ -601,5 +636,11 @@ describe("Other addon icon controls", function()
         filtered = false
         dp:RefreshAllData()
         verify(true)
+    end
+    it("keeps RareScanner pins from both visible zones through a host change without moving waypoint data", function()
+        exerciseRareScanner(false)
+    end)
+    it("filters native Zephras Isle rares on first open, redraw and settings changes without projecting mainland pins", function()
+        exerciseRareScanner(true)
     end)
 end)
