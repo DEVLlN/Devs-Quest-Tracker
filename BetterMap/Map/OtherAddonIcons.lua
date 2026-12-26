@@ -539,6 +539,13 @@ local function watchSize(f,t,size)
     t.size = size
 end
 
+function mod.DuplicateRouteStop(f)
+    if f.marker ~= "stop" or not f.current or f.stopNumbers or not mod.PolestarTargetAt or not _G.Polestar then return false end
+    local host = f.view and f.view.mapID
+    if not (host and f.mapX and f.mapY and ns.MapStitch.Rect(host)) then return false end
+    return mod.PolestarTargetAt(mod.ToWorld(host, f.mapX, f.mapY))
+end
+
 apply = function(f,name)
     local opacity,size,priority,entry = 1,1,0
     if name then
@@ -551,6 +558,7 @@ apply = function(f,name)
         size = size * worldGroupSize(entry) * (entry and entry.size or 1) * (ns.MapStitch.MarkerFactor and ns.MapStitch.MarkerFactor("external") or 1)
         if entry and entry.hidden then opacity=0 end
         local s = ns.MapStitch
+        if name == spf and mod.DuplicateRouteStop(f) then opacity = 0 end
         local needsOrder = priority > 0 or flightPin(f) or (entry and entry.layer)
             or (s and s.artTop and f.GetFrameLevel and f:GetFrameLevel() <= s.artTop)
         if needsOrder or watched[f] then watch(f,name) end

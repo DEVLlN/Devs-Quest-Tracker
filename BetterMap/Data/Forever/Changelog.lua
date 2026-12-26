@@ -2,6 +2,10 @@
 local _, ns = ...
 
 ns.MapChangelog = {
+    { version = "v12.15.24", date = "2026-12-26", heads = { [1] = "Navigation markers" }, items = {
+        "Matching waypoints and unnumbered Shortest Path destinations now give way to a visible Polestar target on the world map.",
+        "Accepting a quest while Polestar navigation is preferred no longer starts a second route between guide steps.",
+    } },
     { version = "v12.15.23", date = "2026-12-26", heads = { [1] = "Polestar quest areas" }, items = {
         "When Polestar draws a matching quest area, DeV's hides its duplicate shading on that map. The world map and minimap adapt independently.",
     } },

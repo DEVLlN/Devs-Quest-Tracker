@@ -446,7 +446,29 @@ local function GuideOwnsWaypoint(pin)
     return ok and active == true
 end
 
+-- Polestar may mirror its target into the game's waypoint. Only yield
+-- when the target pin itself is visible on this map, not just an arrow.
+function mod.PolestarTargetAt(u, v)
+    local p = _G.Polestar
+    local pins = p and p.Pins
+    if not (pins and pins.GetWorldFrames and map and map:IsShown()) then return false end
+    local ok, frames = pcall(pins.GetWorldFrames, "pins")
+    if not ok or type(frames) ~= "table" then return false end
+    for _, frame in ipairs(frames) do
+        local data = frame.data
+        local point = data and data.pin
+        if data and data.layer and data.layer.name == "nav.target" and point and point.map
+            and Safe.Finite(point.x, point.y) and S.Rect(point.map)
+            and frame:IsVisible() and frame:GetEffectiveAlpha() > 0 then
+            local x, y = mod.ToWorld(point.map, point.x / 100, point.y / 100)
+            return (u-x)^2 + (v-y)^2 <= 0.00008 ^ 2
+        end
+    end
+    return false
+end
+
 local function _RouteStopAt(pin)
+    if mod.PolestarTargetAt(pin.u, pin.v) then return true end
     local providers = _G.ForeverMapMarkers
     local read = providers and providers.ShortestPathForever
     if type(read) ~= "function" or mod.db.hideShortestPathMarks then return false end
@@ -497,7 +519,7 @@ function RefreshWaypoint()
     pin.omWaypointMap, pin.omWaypointX, pin.omWaypointY = not own and mapID or nil, x, y
     if ns.BindTerrainPin then ns.BindTerrainPin(pin, mapID, x, y) end
     pin.omRouteStop = false
-    if _G.ForeverMapMarkers and _G.ForeverMapMarkers.ShortestPathForever and not pendingStopCheck then
+    if not pendingStopCheck and (_G.Polestar or (_G.ForeverMapMarkers and _G.ForeverMapMarkers.ShortestPathForever)) then
         pendingStopCheck = true
         C_Timer.After(0, _CheckAfterRouteDraw)
     end

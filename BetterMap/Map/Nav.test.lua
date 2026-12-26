@@ -60,6 +60,23 @@ describe("World map waypoint ownership", function()
         assert.is_true(waypoint.shown)
     end)
 
+    it("hides only the waypoint at a visible Polestar destination without SPF", function()
+        globals.ForeverMapMarkers = nil
+        local point = {map=1, x=60, y=80}
+        local frame = {data={layer={name="nav.target"},pin=point},
+            IsVisible=function() return true end, GetEffectiveAlpha=function() return 1 end}
+        globals.Polestar = {Pins={GetWorldFrames=function() return {frame} end}}
+        queued()
+        assert.is_false(waypoint.shown)
+        point.x = 61
+        module.RefreshWaypointOverlap()
+        assert.is_true(waypoint.shown)
+        point.x = 60
+        frame.IsVisible = function() return false end
+        module.RefreshWaypointOverlap()
+        assert.is_true(waypoint.shown)
+    end)
+
     it("suppresses a guide-owned turn only while its route stop is displayed", function()
         local active, opacity = true, 1
         globals.ShortestPathForever = {API = {Active = function() return active end}}

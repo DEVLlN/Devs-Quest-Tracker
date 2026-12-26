@@ -742,7 +742,15 @@ function TrackerUtils.TryPolestarRoute(mapID, x, y, title)
     if not api or not (type(mapID) == "number" and mapID > 0 and type(x) == "number" and x >= 0 and x <= 1
         and type(y) == "number" and y >= 0 and y <= 1) then return false end
     local ok, routed = pcall(api.Navigate, "DevsQuestTracker", mapID, x, y, title)
-    return ok and routed == true
+    if not ok or routed ~= true then return false end
+    -- SPF checks ownership before cancelling. Never clear a player's route
+    -- or a journey Polestar itself handed off.
+    local path = _G.ShortestPathForever and _G.ShortestPathForever.API
+    if path and path.Cancel and path.CurrentStop then
+        local read, stop = pcall(path.CurrentStop, "DevsQuestTracker")
+        if read and stop then pcall(path.Cancel, "DevsQuestTracker") end
+    end
+    return true
 end
 
 local guideSource, refreshQueued
@@ -828,7 +836,9 @@ function TrackerUtils.AcceptAndReveal(id)
             TrackerUtils.SetQuestZoneCollapsed(quest.zoneName, false)
         end
         local tracked = QuestieCompat.GetSuperTrackedQuestID()
-        if free and not PolestarGuiding() and not char.TrackerFocus and (not tracked or tracked == 0 or tracked == id) then
+        -- Even before Polestar picks its next target, native super-tracking
+        -- can start a parallel Shortest Path journey.
+        if free and not TrackerUtils.PolestarNavigation() and not PolestarGuiding() and not char.TrackerFocus and (not tracked or tracked == 0 or tracked == id) then
             if TrackerUtils:FocusQuest(id) then
                 QuestieQuest.ToggleQuestNotes(false)
             else
@@ -837,7 +847,7 @@ function TrackerUtils.AcceptAndReveal(id)
                 if tracked ~= id then QuestieCompat.SetSuperTrackedQuestID(id) end
             end
             local api = _G.ShortestPathForever and _G.ShortestPathForever.API
-            if quest and not TrackerUtils.PolestarNavigation() and api and api.Navigate and (not api.Active or not api.Active())
+            if quest and api and api.Navigate and (not api.Active or not api.Active())
                 and QuestieCompat.GetSuperTrackedQuestID() == id then
                 NavigateQuest(api, quest)
             end

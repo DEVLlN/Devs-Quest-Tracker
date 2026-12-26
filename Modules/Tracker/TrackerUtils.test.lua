@@ -746,6 +746,21 @@ describe("TrackerUtils", function()
             queue:revert()
         end)
 
+        it("retires only our own SPF route after successful navigation", function()
+            local stop, cancelled = nil, 0
+            _G.ShortestPathForever = {API = {
+                CurrentStop = function(owner) if owner == "DevsQuestTracker" then return stop end end,
+                Cancel = function(owner) if owner == "DevsQuestTracker" then cancelled = cancelled + 1 end end,
+            }}
+            TrackerUtils.TryPolestarRoute(12,.3,.6)
+            assert.equal(0,cancelled)
+            stop = 1
+            TrackerUtils.TryPolestarRoute(12,.3,.6)
+            assert.equal(1,cancelled)
+            p.Nav.API.Navigate = function() return false end
+            TrackerUtils.TryPolestarRoute(12,.3,.6)
+            assert.equal(1,cancelled)
+        end)
         it("leaves active Polestar directions alone when accepting a quest", function()
             local timer, log = _G.C_Timer, _G.C_QuestLog
             local queue = stub(QuestieLoader:ImportModule("QuestieCombatQueue"), "Queue", function(_, f) f() end)
@@ -757,10 +772,12 @@ describe("TrackerUtils", function()
             _G.C_Timer = {After = function(_, f) f() end}
             _G.C_QuestLog = {IsOnQuest = function() return true end}
             local ok, err = pcall(TrackerUtils.AcceptAndReveal, 42)
+            p.Nav.API.Active = function() return false end
+            if ok then ok, err = pcall(TrackerUtils.AcceptAndReveal, 43) end
             _G.C_Timer, _G.C_QuestLog = timer, log
             assert.is_true(ok, err)
             assert.stub(focus).was.not_called()
-            assert.stub(redraw).was.called(1)
+            assert.stub(redraw).was.called(2)
             focus:revert()
             tracked:revert()
             queue:revert()

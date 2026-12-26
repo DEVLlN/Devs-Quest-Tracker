@@ -178,6 +178,20 @@ describe("Other addon icon controls", function()
         assert.is_false(rare.hidden)
     end)
 
+    it("keeps numbered and future route stops at the same target", function()
+        local mod = namespace:GetModule("worldmap")
+        getfenv(build)._G = {Polestar={}}
+        namespace.MapStitch = {Rect=function() return true end}
+        mod.ToWorld = function(_,x,y) return x,y end
+        mod.PolestarTargetAt = function(x,y) return x==.2 and y==.3 end
+        local pin = {marker="stop",current=true,view={mapID=1},mapX=.2,mapY=.3}
+        assert.is_true(mod.DuplicateRouteStop(pin))
+        pin.stopNumbers={1}
+        assert.is_false(mod.DuplicateRouteStop(pin))
+        pin.stopNumbers, pin.current = nil, false
+        assert.is_false(mod.DuplicateRouteStop(pin))
+    end)
+
     it("restores distinct artwork after restarting with changed or reused file handles", function()
         local mod, env = namespace:GetModule("worldmap"), getfenv(build)
         env.InCombatLockdown = function() return false end
