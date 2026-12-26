@@ -7,6 +7,7 @@ describe("Shared map icon activation", function()
         accepted, stitched = true, true
         selected, preview, shift = nil, nil, false
         modules = {
+            TrackerUtils = {},
             QuestFocusButton = {SelectQuest = function(id) selected = id return true end},
             QuestieTracker = {Update = function() end},
             HandleSetHyperlink = {TryShowQuestTooltip = function(link) preview = link end},
@@ -39,6 +40,50 @@ describe("Shared map icon activation", function()
         }, {__index = _G})
         setfenv(assert(loadfile("BetterMap/Map/MapIcons.lua")), env)("TestMapIcons", ns)
         icons = ns.MapIcons
+    end)
+
+    it("respects the Polestar map planning switch on stitched clicks", function()
+        local env = getfenv(icons.RouteStitchedPoint)
+        env._G.ShortestPathForever = nil
+        local enabled = false
+        env._G.Polestar = {Get = function(key) return key == "nav.mapPlan" and enabled end}
+        modules.TrackerUtils.TryPolestarRoute = function(...) route = {...} return true end
+        assert.is_false(icons.RouteStitchedPoint(4, .5, .25))
+        assert.is_nil(route)
+        enabled = true
+        assert.is_true(icons.RouteStitchedPoint(4, .5, .25))
+        assert.same({4, .5, .25}, route)
+    end)
+
+    it("keeps world map inspection local until Shift is pressed with Polestar", function()
+        modules.TrackerUtils.PolestarNavigation = function() return {} end
+        modules.TrackerUtils.TryPolestarRoute = function(...) route = {...} return true end
+        icons.ActivateQuest(42, 12, .2, .5, .1, .25, true, true)
+        queued()
+        assert.equal(42, selected)
+        assert.is_nil(route)
+        assert.is_nil(tracked)
+        shift = true
+        icons.ActivateQuest(42, 12, .25, .75, .1, .25, true, false)
+        shift = false
+        queued()
+        assert.same({12,.25,.75}, route)
+    end)
+
+    it("sends exact map and minimap destinations to Polestar without a second route", function()
+        local calls = {}
+        modules.TrackerUtils.TryPolestarRoute = function(...) calls[#calls+1] = {...} return true end
+        icons.FocusQuest(42, 12, .1, .4, true)
+        queued()
+        assert.equal(42, selected)
+        assert.is_nil(tracked)
+        icons.ActivateMinimapQuest(42, 12, .2, .3)
+        queued()
+        shift = true
+        icons.ActivateMinimapQuest(42, 12, .25, .55, false, "Boars")
+        queued()
+        assert.same({{12,.1,.4}, {12,.25,.55,"Boars"}}, calls)
+        assert.is_nil(route)
     end)
 
     it("Ctrl-click pins only accepted quests and skips selection and routing", function()
@@ -213,7 +258,14 @@ describe("Shared minimap tracking", function()
             OutOfCombat = function(_, callback) callback() end,
         }
         setfenv(assert(loadfile("BetterMap/Map/MapIcons.lua")), env)("TestMapIcons", ns)
+        env.QuestieLoader.ImportModule = function() error("unexpected runtime import") end
         events.PLAYER_LOGIN()
+        env.Questie.db.profile = {}
+        local rescaled = false
+        function map:RescaleIcons() rescaled = true end
+        ns.MapIcons.SetSize(true, "active", 1.5)
+        assert.is_true(rescaled)
+        assert.equal(1.5, ns.MapIcons.Size(true, "active"))
         local pin = {manualType = "Flight Master", miniMapIcon = true}
         assert.is_false(map.ShouldShowManualIcon(pin))
         assert.is_true(ns.MapIcons.MinimapServiceVisible("Flight Master"))

@@ -20,7 +20,7 @@ describe("SourceModeStatus", function()
         originalMetadata = QuestieCompat.GetAddOnMetadata
         QuestieCompat.GetAddOnMetadata = function(addon, key)
             if addon == "QuestieDB" and key == "Version" then return "1.0.4" end
-            if addon == "Questie" and key == "X-QuestieDB-Contract" then return "3" end
+            if addon == "DevsQuestTracker" and key == "X-QuestieDB-Contract" then return "3" end
         end
         _G.Questie = {
             IsForever = true, IsClassic = false, IsEra = false,

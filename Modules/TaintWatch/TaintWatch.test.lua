@@ -194,7 +194,7 @@ describe("TaintWatch", function()
 
             assert.spy(errorHandler).was.called(1)
             local report = errorHandler.calls[1].vals[1]
-            assert.truthy(report:find("Questie TaintWatch: ScrollContainer.currentScale was tainted by Questie", 1, true))
+            assert.truthy(report:find("Questie TaintWatch: ScrollContainer.currentScale was tainted by DevsQuestTracker", 1, true))
             assert.truthy(report:find("HBD AcquirePin", 1, true))
             assert.truthy(report:find("Other addons: OtherAddon", 1, true))
         end)
@@ -283,8 +283,8 @@ describe("TaintWatch", function()
         end)
 
         it("should report a Lua warning that mentions Questie once", function()
-            eventScript(nil, "LUA_WARNING", 0, "GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'Questie'")
-            eventScript(nil, "LUA_WARNING", 0, "GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'Questie'")
+            eventScript(nil, "LUA_WARNING", 0, "GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'DevsQuestTracker'")
+            eventScript(nil, "LUA_WARNING", 0, "GetAuraDataByIndex(): Auras cannot be accessed when secret while tainted by 'DevsQuestTracker'")
 
             assert.spy(errorHandler).was.called(1)
         end)
@@ -306,7 +306,7 @@ describe("TaintWatch", function()
         end)
 
         it("should report a Lua warning that only has the warning text", function()
-            eventScript(nil, "LUA_WARNING", "LUA_WARNING: tainted by 'Questie'")
+            eventScript(nil, "LUA_WARNING", "LUA_WARNING: tainted by 'DevsQuestTracker'")
 
             assert.spy(errorHandler).was.called(1)
         end)
@@ -322,7 +322,7 @@ describe("TaintWatch", function()
 
             assert.spy(errorHandler).was.called(1)
             local report = errorHandler.calls[1].vals[1]
-            assert.truthy(report:find("RightManagedFrameContainer.showingFrames was tainted by Questie", 1, true))
+            assert.truthy(report:find("RightManagedFrameContainer.showingFrames was tainted by DevsQuestTracker", 1, true))
             _G.RightManagedFrameContainer = nil
         end)
     end)
@@ -337,7 +337,7 @@ describe("TaintWatch", function()
 
             assert.spy(errorHandler).was.called(1)
             local report = errorHandler.calls[1].vals[1]
-            assert.truthy(report:find("QuestMapFrame.DetailsFrame.questID was tainted by Questie", 1, true))
+            assert.truthy(report:find("QuestMapFrame.DetailsFrame.questID was tainted by DevsQuestTracker", 1, true))
             _G.QuestMapFrame = nil
         end)
 
@@ -432,7 +432,7 @@ describe("TaintWatch", function()
 
             assert.spy(errorHandler).was.called(1)
             local report = errorHandler.calls[1].vals[1]
-            assert.truthy(report:find("ScrollContainer.currentScale was tainted by Questie", 1, true))
+            assert.truthy(report:find("ScrollContainer.currentScale was tainted by DevsQuestTracker", 1, true))
             assert.truthy(report:find("stack line", 1, true))
         end)
     end)

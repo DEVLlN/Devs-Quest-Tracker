@@ -333,6 +333,40 @@ describe("Other addon icon controls", function()
         assert.equal(.8,pin.alpha)
     end)
 
+    it("reapplies a size after the provider redraws at its base dimensions",function()
+        local mod=namespace:GetModule("worldmap")
+        local pin={w=20,h=10}
+        function pin:GetSize() return self.w,self.h end
+        function pin:SetSize(w,h) self.w,self.h=w,h end
+        mod.SizeMarkerFrame(pin,1.5)
+        pin:SetSize(20,10)
+        mod.SizeMarkerFrame(pin,1.5)
+        assert.same({30,15},{pin:GetSize()})
+        mod.SizeMarkerFrame(pin,1)
+        assert.same({20,10},{pin:GetSize()})
+    end)
+
+    it("restores hover-only minimap pins without enabling clicks",function()
+        local mod,env=namespace:GetModule("worldmap"),getfenv(build)
+        env.Questie={db={profile={}}}
+        env.InCombatLockdown=function() return false end
+        namespace.MapIcons={Size=function() return 1 end}
+        local pin={click=false,motion=true,GetTexture=function() return 400 end}
+        function pin:IsMouseClickEnabled() return self.click end
+        function pin:IsMouseMotionEnabled() return self.motion end
+        function pin:SetMouseClickEnabled(v) self.click=v end
+        function pin:SetMouseMotionEnabled(v) self.motion=v end
+        function pin:IsMouseEnabled() return self.click or self.motion end
+        function pin:EnableMouse(v) self.click,self.motion=v,v end
+        libraries["HereBeDragons-Pins-2.0"]={minimapPinRegistry={Survey={[pin]=true}}}
+        local row=namespace.MapIconEntries({})[1]
+        row.mini.set(nil,false)
+        assert.is_false(pin.motion)
+        row.mini.set(nil,true)
+        assert.is_true(pin.motion)
+        assert.is_false(pin.click)
+    end)
+
     it("discovers direct minimap pins without altering launcher buttons",function()
         local mod,env = namespace:GetModule("worldmap"),getfenv(build)
         env.Questie={db={profile={}}}
@@ -350,6 +384,12 @@ describe("Other addon icon controls", function()
         assert.equal(30,pin.w)
         assert.equal(20,button.w)
         assert.is_nil(mod.db.markerCatalog["Survey:file:102"])
+        pin.w=120
+        mod.RefreshMinimapMarkers()
+        assert.equal(180,pin.w)
+        namespace.MapIcons.Size=function() return 1 end
+        mod.RefreshMinimapMarkers()
+        assert.equal(120,pin.w)
     end)
 
     it("adds and releases opt-in world copies of minimap-only addon locations",function()
@@ -382,6 +422,12 @@ describe("Other addon icon controls", function()
         assert.equal(24,drawn.w)
         row.mini.set(nil,false)
         assert.is_true(row.control.get())
+        mod.IsStitched=function() return false end
+        mod.RefreshWorldCopies()
+        assert.is_nil(drawn)
+        mod.IsStitched=yes
+        mod.RefreshWorldCopies()
+        assert.is_not_nil(drawn)
         lib.minimapPins[original]=nil
         mod.RefreshWorldCopies()
         assert.is_nil(drawn)

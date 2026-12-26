@@ -19,6 +19,7 @@
 local ADDON, ns = ...
 if ns.loadMs.start then ns.loadMs.files = debugprofilestop() - ns.loadMs.start end
 
+local combatQueue = QuestieLoader:ImportModule("QuestieCombatQueue")
 local settings = QuestieLoader:ImportModule("QuestieOptionsEngine")
 settings.title = "DeV's Better Map and Quest Tracker"
 settings.overview = true
@@ -186,7 +187,7 @@ end
 
 local function OpenOptions(tab)
     if InCombatLockdown() then
-        QuestieLoader:ImportModule("QuestieCombatQueue"):Queue(function() settings:ShowFrame(tab) end)
+        combatQueue:Queue(function() settings:ShowFrame(tab) end)
         return
     end
     settings:ShowFrame(tab)

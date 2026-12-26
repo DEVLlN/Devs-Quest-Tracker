@@ -3,6 +3,8 @@
 
 local _, ns = ...
 local mod = ns:GetModule("worldmap")
+local optionsEngine = QuestieLoader:ImportModule("QuestieOptionsEngine")
+local utils = QuestieLoader:ImportModule("TrackerUtils")
 local S = ns.MapStitch
 local L = ns.L
 
@@ -1763,7 +1765,7 @@ local function ToggleMapIcons()
         settings:SetHeight(24)
         settings:SetText(L["All icon settings"])
         settings:SetScript("OnClick", function() p:Hide() ns.OpenOptions("icons") end)
-        hooksecurefunc(QuestieLoader:ImportModule("QuestieOptionsEngine"), "RefreshStates", function()
+        hooksecurefunc(optionsEngine, "RefreshStates", function()
             if p:IsVisible() then p:UpdateChecks() end
         end)
     end
@@ -2016,7 +2018,6 @@ if ns.Client == "Forever" then
             mod.SetUnexplored(mode)
             if GameTooltip:GetOwner() == button then terrainTip(button) end
         end)
-        local utils = QuestieLoader:ImportModule("TrackerUtils")
         lines = utils.trackerLines
         overlay:HookScript("OnHide", function() clear() if beta.row then beta.row:Hide() end end)
         overlay:SetScript("OnUpdate", function(_,dt)

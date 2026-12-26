@@ -236,7 +236,9 @@ function _QuestieFrame.OnClick(self, button)
                 ChatEdit_InsertLink(QuestieLink.GetQuestLinkStringById(frameData.Id))
             else
                 local icons = addon and addon.MapIcons
-                if self.miniMapIcon and frameData.QuestData and icons and icons.ActivateMinimapQuest
+                local guideClick = not self.miniMapIcon and frameData.QuestData and frameData.Type ~= "available"
+                    and IsShiftKeyDown() and not IsControlKeyDown() and icons and icons.UsesPolestar and icons.UsesPolestar()
+                if (self.miniMapIcon or guideClick) and frameData.QuestData and icons and icons.ActivateMinimapQuest
                     and (frameData.Type ~= "available" or not IsControlKeyDown())
                     and not (IsAltKeyDown and IsAltKeyDown()) then
                     return icons.ActivateMinimapQuest(frameData.Id, uiMapId, self.x and self.x / 100,

@@ -390,6 +390,18 @@ local migrationFunctions = {
         if p.trackerCompact == nil then p.trackerCompact = false end
         if p.trackerMapHover == nil then p.trackerMapHover = true end
     end,
+    [63] = function()
+        local p = Questie.db.profile
+        if p.trackerPolestarTurnIns == nil then p.trackerPolestarTurnIns = true end
+    end,
+    [64] = function()
+        local p = Questie.db.profile
+        if p.trackerPolestarNavigation == nil then p.trackerPolestarNavigation = true end
+    end,
+    [65] = function()
+        local p = Questie.db.profile
+        if p.trackerPolestarHighlight == nil then p.trackerPolestarHighlight = true end
+    end,
 }
 
 function Migration:Migrate()

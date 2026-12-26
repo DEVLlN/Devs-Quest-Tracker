@@ -347,6 +347,9 @@ function QuestSection.Draw(sortedQuestIds, questDetails, specialGroup)
                 if Questie.IsForever and (profile.betaDifficulty or profile.betaDistance) then
                     coloredQuestName = coloredQuestName .. TrackerUtils.BetaSuffix(quest)
                 end
+                if Questie.IsForever and profile.trackerPolestarTurnIns and (complete == 1 or (complete ~= -1 and quest.isComplete)) then
+                    coloredQuestName = coloredQuestName .. TrackerUtils.PolestarCaption(quest.Id)
+                end
                 line = LineBuilder.AddTitle({
                     text = coloredQuestName,
                     colored = true,

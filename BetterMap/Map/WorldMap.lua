@@ -1868,13 +1868,9 @@ local function DropAtCursor()
 end
 
 -- clicks: in = the next map down under the cursor, out = the map above
--- Shift-click with Shortest Path Forever: its own click plans a journey to the point on the map
--- underneath (its GetNormalizedCursorPosition), which past that map's edge is off it (another
--- continent, or the whole world's view, where the game places nothing). There, the journey goes
--- through its API instead, to the point on the zone under the cursor
-local function PathTo()
-	local api = _G.ShortestPathForever and _G.ShortestPathForever.API
-	if type(api) ~= "table" or type(api.Navigate) ~= "function" then return false end
+-- Outside the host zone the native click handlers have no valid coordinates.
+-- Resolve the actual zone first, then let the selected navigation addon plan.
+function mod.RouteAcrossZones()
 	local chat = (ChatFrameUtil and ChatFrameUtil.GetActiveWindow) or _G.ChatEdit_GetActiveWindow
 	if chat and chat() then return false end   -- (a chat box open: Shift-click puts a link in it)
 	local u, v = mod.CursorWorld()
@@ -1887,8 +1883,7 @@ local function PathTo()
 	if not zone or zone == WORLD then return false end
 	local x, y = FromWorld(zone, u, v)
 	if x < 0 or x > 1 or y < 0 or y > 1 then return false end
-	local ok, started = pcall(api.Navigate, "DeVâ€™s World Map", zone, x, y)
-	return ok and started and true or false
+	return ns.MapIcons and ns.MapIcons.RouteStitchedPoint(zone, x, y) or false
 end
 
 -- a left press that wandered off and came back isn't a click: Blizzard's test only compares where it
@@ -1996,7 +1991,7 @@ local function OnCanvasClick(from, button)
 	end
 	-- (Shift-click is other addons' first, Shortest Path Forever's journeys: handled by none of them,
 	-- it comes back here through NavigateToCursor, `from` nil, and zooms in as a click)
-	if from and button == "LeftButton" and IsShiftKeyDown() then return PathTo() end
+	if from and button == "LeftButton" and IsShiftKeyDown() then return mod.RouteAcrossZones() end
 	-- (a click for the game's own pin is Blizzard's waypoint provider's, which comes before this and took it unless the
 	-- game's rule is against it, and other addons', Map Pin Enhanced's: passed on, not a zoom that ends the click
 	-- here (#19))

@@ -499,7 +499,22 @@ describe("TrackerMenu", function()
         assert.spy(QuestieQuest.ToggleQuestNotes).was.not_called()
     end)
 
+    it("keeps menu focus local during Polestar navigation", function()
+        local forever, navigation, focus = Questie.IsForever, TrackerUtils.PolestarNavigation, TrackerUtils.FocusQuest
+        Questie.IsForever = true
+        TrackerUtils.PolestarNavigation = function() return {} end
+        local localOnly
+        TrackerUtils.FocusQuest = function(_, _, _, value) localOnly = value return false end
+        local menu = {}
+        TrackerMenu.addFocusUnfocusOption(menu, {Id = 54})
+        menu[1].func()
+        Questie.IsForever, TrackerUtils.PolestarNavigation, TrackerUtils.FocusQuest = forever, navigation, focus
+        assert.is_true(localOnly)
+    end)
+
     it("should refresh the quest icons without rebuilding the quest log when focusing", function()
+        local queue = QuestieLoader:ImportModule("QuestieCombatQueue")
+        local queued = stub(queue, "Queue", function() end)
         TrackerUtils.FocusQuest = function() return true end
         QuestieQuest.ToggleNotes = spy.new(function() end)
         QuestieQuest.ToggleQuestNotes = spy.new(function() end)
@@ -508,6 +523,8 @@ describe("TrackerMenu", function()
 
         menu[1].func()
 
+        assert.stub(queued).was.called(1)
+        queued:revert()
         assert.spy(QuestieQuest.ToggleQuestNotes).was.called_with(false)
         assert.spy(QuestieQuest.ToggleNotes).was.not_called()
     end)

@@ -44,7 +44,7 @@ describe("Client content detection", function()
     ---Replays TOC ordering; loadfile supplies the addon-name argument that dofile cannot pass.
     ---@return Expansions
     local function LoadClient()
-        assert(loadfile("Modules/VersionCheck.lua"))("Questie", {})
+        assert(loadfile("Modules/VersionCheck.lua"))("DevsQuestTracker", {})
         dofile("Modules/Expansions.lua")
         return QuestieLoader:ImportModule("Expansions")
     end

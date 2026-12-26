@@ -93,14 +93,14 @@ function TrackerItemButton.New(buttonName, OnHighlightEnter, OnHighlightLeave)
         local validTexture
 
         -- GetItemCount covers bags and equipped items, so no slot scan is needed
-        if GetItemCount(questItemId) > 0 and (isNativeQuestItem or QuestieDB.QueryItemSingle(questItemId, "class") == QuestieDB.itemClasses.QUEST) then
+        if (GetItemCount(questItemId) or 0) > 0 and (isNativeQuestItem or QuestieDB.QueryItemSingle(questItemId, "class") == QuestieDB.itemClasses.QUEST) then
             validTexture = QuestieCompat.GetItemIcon(questItemId) or "Interface\\Icons\\INV_Misc_QuestionMark"
             self.itemId = questItemId
         end
 
         if validTexture and self.itemId then
             self.questID = questId
-            self.charges = GetItemCount(self.itemId, nil, true)
+            self.charges = GetItemCount(self.itemId, nil, true) or 0
             self.rangeTimer = -1
 
             self:SetNormalTexture(validTexture)
@@ -160,7 +160,7 @@ function TrackerItemButton.New(buttonName, OnHighlightEnter, OnHighlightLeave)
     end
     btn.UpdateCharges = function(self)
         local charges = GetItemCount(self.itemId, nil, true)
-        if (not charges or charges ~= self.charges) then
+        if charges ~= nil and charges ~= self.charges then
             self.count:Hide()
             self.charges = charges
             if self.charges > 1 then
@@ -209,6 +209,8 @@ function TrackerItemButton.New(buttonName, OnHighlightEnter, OnHighlightLeave)
                     elseif isInRange == true then
                         self.range:SetVertexColor(0.6, 0.6, 0.6)
                         self.range:Show()
+                    else
+                        self.range:Hide()
                     end
 
                     rangeTimer = 0.3

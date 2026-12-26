@@ -215,6 +215,25 @@ describe("QuestEventHandler", function()
         assert.spy(QuestieLib.RepairMissingItemNames).was.called_with(456)
     end)
 
+    it("reveals an accepted Forever quest when the tracker is enabled", function()
+        local oldForever, enabled = Questie.IsForever, Questie.db.profile.trackerEnabled
+        Questie.IsForever, Questie.db.profile.trackerEnabled = true, true
+        local tracker = QuestieLoader:ImportModule("TrackerUtils")
+        local previous = tracker.AcceptAndReveal
+        local reveal = spy.new(function() end)
+        tracker.AcceptAndReveal = reveal
+        QuestLogCache.CheckForChanges = function() return false, nil end
+        QuestieQuest.SetObjectivesDirty = function() end
+        QuestLifecycle.AcceptQuest = function(_, id) ActiveQuests.Add(id, {}) end
+        QuestieJourney.AcceptQuest = function() end
+        QuestieAnnounce.AcceptedQuest = function() end
+        local ok, err = pcall(QuestEventHandler.QuestAccepted, 2, QUEST_ID)
+        Questie.IsForever, Questie.db.profile.trackerEnabled = oldForever, enabled
+        tracker.AcceptAndReveal = previous
+        assert.is_true(ok, err)
+        assert.spy(reveal).was.called_with(QUEST_ID)
+    end)
+
     it("should handle quest accept", function()
         QuestieLib.RepairMissingItemNames:clear()
         QuestLogCache.CheckForChanges = spy.new(function() return false, nil end)

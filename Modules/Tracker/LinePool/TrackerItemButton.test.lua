@@ -14,7 +14,7 @@ describe("TrackerItemButton", function()
         Questie.db.profile = {}
         CreateFrame.resetMockedFrames()
         itemCount = 3
-        getItemCountMock = stub(QuestieCompat, "GetItemCount", function(itemId) return itemId == 123 and itemCount or 0 end)
+        getItemCountMock = stub(QuestieCompat, "GetItemCount", function(itemId) if itemId == 123 then return itemCount end return 0 end)
         getItemIconMock = stub(QuestieCompat, "GetItemIcon", function() return 11111 end)
         getItemCooldownMock = stub(QuestieCompat, "GetItemCooldown", function() return 0, 0, 1 end)
 
@@ -23,7 +23,10 @@ describe("TrackerItemButton", function()
         dofile("Database/QuestieDB.lua")
         QuestieDB = QuestieLoader:ImportModule("QuestieDB")
 
+        local originalRange = C_Item.IsItemInRange
+        C_Item.IsItemInRange = function() return nil end
         dofile("Modules/Tracker/LinePool/TrackerItemButton.lua")
+        C_Item.IsItemInRange = originalRange
         TrackerItemButton = QuestieLoader:ImportModule("TrackerItemButton")
     end)
 
@@ -183,6 +186,24 @@ describe("TrackerItemButton", function()
 
             assert.stub(getItemCooldownMock).was.called_with(123)
             assert.spy(cooldown.SetCooldown).was.called_with(cooldown, 10, 30, 1)
+        end)
+
+        it("keeps the last charge count when bag data is temporarily unavailable", function()
+            itemCount = nil
+            local previous = button.charges
+            button:OnEvent("BAG_UPDATE")
+            assert.equal(previous, button.charges)
+        end)
+
+        it("hides the old range indicator when range becomes unknown", function()
+            local exists, friend = _G.UnitExists, _G.UnitIsFriend
+            _G.UnitExists, _G.UnitIsFriend = function() return true end, function() return false end
+            button.IsVisible = function() return true end
+            button.range.Hide = spy.new(function() end)
+            local ok, err = pcall(button.OnUpdate, button, 0.5)
+            _G.UnitExists, _G.UnitIsFriend = exists, friend
+            assert.is_true(ok, err)
+            assert.spy(button.range.Hide).was.called()
         end)
 
         it("should update the charges when BAG_UPDATE fires", function()

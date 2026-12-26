@@ -24,7 +24,7 @@ describe("loadTOC", function()
         loadTOC("cli/testData/loadTOC/addon.toc")
 
         assert.are_same({
-            "Questie: first Lua",
+            "DevsQuestTracker: first Lua",
             "inline XML script",
             "XML Lua file",
             "included XML Lua file",

@@ -2,6 +2,34 @@
 local _, ns = ...
 
 ns.MapChangelog = {
+    { version = "v12.15.23", date = "2026-12-26", heads = { [1] = "Polestar quest areas" }, items = {
+        "When Polestar draws a matching quest area, DeV's hides its duplicate shading on that map. The world map and minimap adapt independently.",
+    } },
+    { version = "v12.15.22", date = "2026-12-26", heads = { [1] = "Polestar quest highlights" }, items = {
+        "The map, minimap, quest log and tracker highlight the current Polestar quest when it is in your log. Your selection takes priority.",
+        "With Polestar navigation, click a world map quest to inspect it or Shift-click to route. You can turn off Highlight Polestar Quest in Tracker settings.",
+    } },
+    { version = "v12.15.21", date = "2026-12-26", heads = { [1] = "Polestar" }, items = {
+        "Polestar turn-ins and navigation are now on by default when available. You can change either option in Tracker settings.",
+        "When the Polestar arrow is hidden or cannot route, Shortest Path Forever can take over.",
+    } },
+    { version = "v12.15.20", date = "2026-12-26", heads = { [1] = "Tracker and Polestar" }, items = {
+        "The last tracker row keeps its full height while text loads, including collapsed headers such as Camping +.",
+        "Polestar Turn-Ins shows the active guide's planned step below ready quests. Amber marks missed, skipped or unplanned hand-ins.",
+        "Enable Prefer Polestar Navigation in Tracker settings for quest and recipe routes. Shortest Path Forever remains the default when both are available.",
+        "Accepting a quest leaves active Polestar guidance alone. Shift-clicks across stitched zones now support Polestar map planning.",
+    } },
+    { version = "v12.15.19", date = "2026-12-26", heads = { [1] = "Quest tracker" }, items = {
+        "The optional distance display now points in the correct compass direction.",
+        "Objective text wraps to the actual tracker width and leaves room for quest items.",
+        "Quest item buttons clear stale range dots and handle missing bag counts during updates.",
+        "Removed repeated words from tracker settings and the toggle key binding.",
+    } },
+    { version = "v12.15.18", date = "2026-12-26", heads = { [1] = "Map icons" }, items = {
+        "Addon markers keep their chosen size after a redraw. Enlarged minimap markers can be resized back to normal.",
+        "Hiding and showing a minimap marker preserves its original click and hover behavior.",
+        "Optional world map copies of minimap markers clear when switching to a separate map such as Zephras Isle.",
+    } },
     { version = "v12.15.17", date = "2026-12-23", heads = { [1] = "Zephras Isle" }, items = {
         "Zephras Isle now respects world map icon visibility and size settings for RareScanner and other supported addon markers.",
     } },

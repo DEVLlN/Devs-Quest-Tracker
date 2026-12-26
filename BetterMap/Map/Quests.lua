@@ -10,6 +10,8 @@ local S = ns.MapStitch
 local icons = ns.MapIcons
 local mod = ns:GetModule("worldmap")
 local L = ns.L
+local trackerUtils = QuestieLoader:ImportModule("TrackerUtils")
+local miniHBD = QuestieLoader:ImportModule("HBD")
 local questDB = QuestieLoader:ImportModule("QuestieDB")
 local questLib = QuestieLoader:ImportModule("QuestieLib")
 local questEvents = QuestieLoader:ImportModule("QuestieEvent")
@@ -341,9 +343,14 @@ local function Style(pin, on)
 end
 
 local miniActive, miniSpare = {}, {}
-local function SelectedQuest()
+local function LocalQuest()
     local char = Questie.db and Questie.db.char
-    return char and char.trackerLocalSelection or (C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID and C_SuperTrack.GetSuperTrackedQuestID())
+    if char and char.trackerLocalSelection then return char.trackerLocalSelection end
+    if not (char and char.TrackerFocus) then return trackerUtils.polestarQuestID end
+end
+
+local function SelectedQuest()
+    return LocalQuest() or (C_SuperTrack and C_SuperTrack.GetSuperTrackedQuestID and C_SuperTrack.GetSuperTrackedQuestID())
 end
 
 local function StyleMini(pin, selected)
@@ -354,24 +361,128 @@ local function StyleMini(pin, selected)
     end
 end
 
+-- Inspect drawn shapes, not enabled layers. Polestar can draw only icons,
+-- clip a hull off the minimap, or show different layers on the two maps.
+local worldAreas, scratchAreas, miniAreas = {}, {}, {}
+-- Secondary guide goals have no refs. Match by the exact region polygon
+-- shared with the guide, never by proximity to another quest's marker.
+local function GuideHulls(p)
+    local engine, layers = p.Engine, p.Nav and p.Nav.layers
+    local ids = {}
+    if not (engine and layers and layers.Regions) then return ids end
+    local function add(goal)
+        if not (goal and goal.quest and goal.spots and goal.map) then return end
+        if engine.SpotsExact and engine.SpotsExact(goal) then return end
+        for _, region in ipairs(layers.Regions(goal) or {}) do
+            if region.hull then ids[region.hull] = goal.quest end
+        end
+    end
+    local guide = engine.GetGuide and engine.GetGuide()
+    local step = guide and guide.steps and engine.GetStepIndex and guide.steps[engine.GetStepIndex()]
+    for _, goal in ipairs(step and step.goals or {}) do add(goal) end
+    if engine.AlongGoal then
+        for _, group in ipairs(engine.GetAlong and engine.GetAlong() or {}) do
+            for _, v in ipairs(group.goals or {}) do add(engine.AlongGoal(v.step, v.index)) end
+        end
+        for _, v in ipairs(engine.GetWhileHereList and engine.GetWhileHereList() or {}) do
+            add(engine.AlongGoal(v.step, v.index))
+        end
+    end
+    return ids
+end
+
+local function CollectAreas(out, frames, p, layerName)
+    local hulls
+    for _, frame in ipairs(frames or {}) do
+        local data = frame.data or frame
+        local layer = layerName or (data.layer and data.layer.name)
+        if layer == "quests.objectives" then
+            for _, ref in ipairs(data.pin and data.pin.refs or {}) do
+                local id = tonumber(type(ref) == "table" and ref.q or ref)
+                if id then out[id] = true end
+            end
+        elseif layer == "nav.goalAreas" or layer == "nav.hereAreas" then
+            hulls = hulls or GuideHulls(p)
+            local id = data.pin and hulls[data.pin.hull]
+            if id then out[id] = true end
+        elseif layer == "nav.target" or layer == "nav.areas" then
+            -- Guide hulls carry no quest refs. Only the current target's
+            -- layers can safely be attributed to the navigation target.
+            local api = p.Nav and p.Nav.API
+            local target = api and api.Target and api.Target()
+            if target and target.quest then out[target.quest] = true end
+        end
+    end
+end
+
+local function ReadAreas(out, mini, p)
+    local pins = p.Pins
+    if mini then
+        if pins.GetMinimapHulls then
+            CollectAreas(out, pins.GetMinimapHulls("quests.objectives"), p, "quests.objectives")
+            CollectAreas(out, pins.GetMinimapHulls("nav.areas"), p, "nav.areas")
+            CollectAreas(out, pins.GetMinimapHulls("nav.hereAreas"), p, "nav.hereAreas")
+        end
+        if pins.GetMinimapAreas then
+            CollectAreas(out, pins.GetMinimapAreas("nav.target"), p, "nav.target")
+        end
+    elseif pins.GetWorldFrames then
+        CollectAreas(out, pins.GetWorldFrames("hulls"), p)
+        CollectAreas(out, pins.GetWorldFrames("areas"), p)
+    end
+end
+
+local function ScanAreas(out, mini)
+    wipe(out)
+    local p = Polestar
+    if p and p.Pins and not pcall(ReadAreas, out, mini, p) then wipe(out) end
+end
+
+local function Missing(a, b)
+    for id in pairs(a) do if not b[id] then return true end end
+end
+
+local areaElapsed = 1
+local function UpdateWorldAreas(elapsed)
+    areaElapsed = areaElapsed + elapsed
+    if areaElapsed < 0.2 then return end
+    areaElapsed = 0
+    ScanAreas(scratchAreas, false)
+    if Missing(worldAreas, scratchAreas) or Missing(scratchAreas, worldAreas) then
+        worldAreas, scratchAreas = scratchAreas, worldAreas
+        mod.polestarWorldAreas = worldAreas
+        if mod.RefreshQuestAreas then mod.RefreshQuestAreas() end
+    end
+end
+
 -- Forever's native minimap follows super-tracking. A local click must not
 -- change that target (Shortest Path listens to SUPER_TRACKING_CHANGED).
 -- Project the same QuestPOIFrame as PadView onto a clipped, north-up view.
 local miniClip, miniBlob, miniID, miniZone, miniRadius, miniWidth, miniHeight
-local miniHBD
 local function PositionMiniArea(clip, elapsed)
     clip.elapsed = (clip.elapsed or 0) + elapsed
     if clip.elapsed < 0.05 then return end
+    elapsed = clip.elapsed
     clip.elapsed = 0
-    if not Questie.db.char or Questie.db.char.trackerLocalSelection ~= miniID then
+    if LocalQuest() ~= miniID then
         clip:Hide()
         miniZone = nil
+        return
+    end
+    clip.areaElapsed = (clip.areaElapsed or 0) + elapsed
+    if clip.areaElapsed >= 0.2 then
+        clip.areaElapsed = 0
+        ScanAreas(miniAreas, true)
+        clip.covered = miniAreas[miniID]
+    end
+    if clip.covered then
+        miniZone = nil
+        miniBlob:Hide()
         return
     end
     local pins = mod.QuestieModule()
     if not pins or not pins.GetMinimapView then miniZone = nil miniBlob:Hide() return end
     local radius, rotating = pins:GetMinimapView()
-    miniHBD = miniHBD or QuestieLoader:ImportModule("HBD")
     local x, y, zone = miniHBD:GetPlayerZonePosition()
     if rotating or (issecretvalue and (issecretvalue(radius) or issecretvalue(x) or issecretvalue(y)))
         or not radius or radius <= 0 or not x or not y or not zone then
@@ -433,7 +544,7 @@ end
 
 function Focus()
     local tracked = SelectedQuest()
-    local localID = Questie.db.char and Questie.db.char.trackerLocalSelection
+    local localID = LocalQuest()
     RefreshMiniArea(localID)
     for _, pin in pairs(miniActive) do StyleMini(pin, tracked) end
 	if not set then return end
@@ -594,6 +705,7 @@ end
 -- Read the shape without enabling mouse capture on it. A direct hover,
 -- an open menu or a drag always takes precedence over this preview.
 local function UpdateAreaHover(_, elapsed)
+    UpdateWorldAreas(elapsed)
     if not watchingAreas then return end
     elapsedHover = elapsedHover + elapsed
     if elapsedHover < 0.05 then return end
@@ -849,7 +961,7 @@ function mod:RefreshQuests()
     if not on and not persistent then
         reading = nil
 		reader:Hide()
-        if Questie.db.char and Questie.db.char.trackerLocalSelection then
+        if LocalQuest() then
             Focus()
         elseif mod.PadQuestFocus then
             mod.PadQuestFocus(nil)
@@ -1007,17 +1119,20 @@ function mod:SetupQuests(worldMap)
 	for _, event in ipairs({"PLAYER_ENTERING_WORLD","ZONE_CHANGED_NEW_AREA","ZONE_CHANGED","ZONE_CHANGED_INDOORS"}) do
         events:RegisterEvent(event)
     end
+    trackerUtils.refreshGuideMap = Focus
     QueueActiveMinimap()
     events:SetScript("OnEvent", function(_, event, cvar)
         if event == "PLAYER_ENTERING_WORLD" or event:find("^ZONE_CHANGED") then
+            if event == "PLAYER_ENTERING_WORLD" and trackerUtils.WatchPolestar then trackerUtils.WatchPolestar() end
             Focus()
             QueueActiveMinimap()
             return
         end
         if event == "QUEST_LOG_UPDATE" then
-            RefreshMiniArea(Questie.db.char and Questie.db.char.trackerLocalSelection)
+            if trackerUtils.RefreshPolestarQuest then trackerUtils.RefreshPolestarQuest() end
+            RefreshMiniArea(LocalQuest())
         elseif event == "QUEST_POI_UPDATE" or event == "SUPER_TRACKING_CHANGED" or (event == "CVAR_UPDATE" and cvar == "questPOI") then
-            RefreshMiniArea(Questie.db.char and Questie.db.char.trackerLocalSelection, true)
+            RefreshMiniArea(LocalQuest(), true)
         end
         if event == "QUEST_LOG_UPDATE" or event == "QUEST_POI_UPDATE" or event == "SUPER_TRACKING_CHANGED" then QueueActiveMinimap() end
 		if event == "CVAR_UPDATE" and cvar ~= "questPOI" then return end

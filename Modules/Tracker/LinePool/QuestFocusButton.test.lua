@@ -150,6 +150,17 @@ describe("QuestFocusButton", function()
             assert.are_same(QuestFocusButton.TEXTURES.complete, button:GetNormalTexture():GetTexture())
         end)
 
+        it("shows guide focus only while there is no manual selection", function()
+            local button = QuestFocusButton.New(1, CreateFrame("Button"))
+            TrackerUtils.polestarQuestID = 123
+            button:SetQuest(quest, false)
+            assert.equal(QuestFocusButton.TEXTURES.incompleteFocused, button:GetNormalTexture():GetTexture())
+            Questie.db.char.TrackerFocus = 999
+            button:SetQuest(quest, false)
+            TrackerUtils.polestarQuestID = nil
+            assert.equal(QuestFocusButton.TEXTURES.incomplete, button:GetNormalTexture():GetTexture())
+        end)
+
         it("should show the focused icon when the quest is focused", function()
             Questie.db.char.TrackerFocus = 123
             local button = QuestFocusButton.New(1, CreateFrame("Button"))

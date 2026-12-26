@@ -126,7 +126,7 @@ end
 
 local function _Apply()
     local rows = {}
-    local selected = Questie.db.char.TrackerFocus or C_SuperTrack.GetSuperTrackedQuestID()
+    local selected = Questie.db.char.TrackerFocus or TrackerUtils.polestarQuestID or C_SuperTrack.GetSuperTrackedQuestID()
     for _, header in ipairs(headers) do header:Hide() end
     categoryByQuest = {}
     for row in scroll.titleFramePool:EnumerateActive() do
@@ -235,6 +235,7 @@ end
 function QuestLogCategoryView.Initialize()
     if scroll or not (QuestScrollFrame and QuestLogQuests_Update) then return end
     scroll = QuestScrollFrame
+    TrackerUtils.refreshGuideLog = _QueueRefresh
     contents = scroll.Contents
     -- Forever's stock ScrollToQuest uses the source header, which may be hidden or in a different category.
     local stockScrollToQuest = scroll.ScrollToQuest
@@ -264,7 +265,7 @@ function QuestLogCategoryView.Initialize()
     events:RegisterEvent("SUPER_TRACKING_CHANGED")
     events:SetScript("OnEvent", function()
         if not scroll:IsVisible() then return end
-        local selected = Questie.db.char.TrackerFocus or C_SuperTrack.GetSuperTrackedQuestID()
+        local selected = Questie.db.char.TrackerFocus or TrackerUtils.polestarQuestID or C_SuperTrack.GetSuperTrackedQuestID()
         for row in scroll.titleFramePool:EnumerateActive() do
             if categoryByQuest[row.questID] then
                 _StyleRow(row, row.questID == selected, C_QuestLog.IsComplete(row.questID))

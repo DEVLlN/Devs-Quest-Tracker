@@ -1,6 +1,7 @@
 -- Reads profession recipes tracked through Blizzard's recipe tracking (C_TradeSkillUI) for display in the tracker.
 ---@class TrackerRecipes
 local TrackerRecipes = QuestieLoader:CreateModule("TrackerRecipes")
+local trackerUtils = QuestieLoader:ImportModule("TrackerUtils")
 local l10n = QuestieLoader:ImportModule("l10n")
 
 ---@class TrackerRecipeReagent
@@ -221,6 +222,7 @@ local function _ClosestSource(compat, best, rows, kind)
 end
 
 local function _PingSource(source, kind)
+    if trackerUtils.TryPolestarRoute and trackerUtils.TryPolestarRoute(source.map, source.x, source.y, source.label) then return true end
     local path = _G.ShortestPathForever and _G.ShortestPathForever.API
     if path and path.Navigate and path.Navigate("DevsQuestTracker", source.map, source.x, source.y, source.label, kind) then
         return true

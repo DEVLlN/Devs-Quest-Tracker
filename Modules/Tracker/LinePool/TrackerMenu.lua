@@ -65,6 +65,12 @@ local function _AddUnfocusEntry(menu, isStillFocused)
             end
             TrackerUtils:UnFocus()
             QuestieQuest.ToggleQuestNotes(true)
+            if TrackerUtils.refreshGuideMap then
+                QuestieCombatQueue:Queue(function()
+                    TrackerUtils.refreshGuideMap()
+                    QuestieTracker:Update()
+                end)
+            end
         end
     })
 end
@@ -367,9 +373,11 @@ TrackerMenu.addFocusUnfocusOption = function(menu, quest)
         tinsert(menu, {
             text = l10n('Focus Quest'),
             func = function()
-                if TrackerUtils:FocusQuest(quest.Id, quest) then
+                local localOnly = Questie.IsForever and TrackerUtils.PolestarNavigation and TrackerUtils.PolestarNavigation() ~= nil
+                if TrackerUtils:FocusQuest(quest.Id, quest, localOnly) then
                     QuestieQuest.ToggleQuestNotes(false)
                     QuestieCombatQueue:Queue(function()
+                        if localOnly and TrackerUtils.refreshGuideMap then TrackerUtils.refreshGuideMap() end
                         QuestieTracker:Update()
                     end)
                 end

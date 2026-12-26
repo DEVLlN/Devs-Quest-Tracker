@@ -113,6 +113,26 @@ function TrackerLayout.UpdateWidth(width)
     updateWidth(width)
 end
 
+-- The pool cursor can advance past the last available line. Use the last
+-- rendered row and keep its layout when font measurements are still zero.
+function TrackerLayout.ContentHeight(pool, focusHeight)
+    local count = pool.GetHighestIndex()
+    if count == 0 then return end
+    local total = 0
+    for i = 1, count do
+        local row = pool.GetLine(i)
+        local height = row:GetHeight()
+        if i == count then
+            local label = row.label
+            local textHeight = math.max(label:GetStringHeight() or 0, label:GetHeight() or 0)
+            -- Reserve descenders and outline pixels for headers as well as quest text.
+            height = math.max(height, textHeight + 4, (focusHeight or 0) + 3)
+        end
+        total = total + height
+    end
+    return total
+end
+
 function TrackerLayout.UpdateHeight()
     updateHeight()
 end
@@ -124,22 +144,14 @@ function TrackerLayout.UpdateLineWidth(line, marginLeft)
     local trackerMaxWidth = GetScreenWidth() * Questie.db.profile.trackerWidthRatio
     local rightInset = line.questItemInset or 0
     local margin = marginLeft + TrackerLayout.MARGIN_RIGHT + rightInset
-    local contentMaxWidth = trackerMaxWidth - margin
-
     local unboundedWidth = line.label:GetUnboundedStringWidth()
-    if (unboundedWidth + margin) < contentMaxWidth then
-        -- If the text width is less than the max tracker width, we update the base frame width to fit the text
-        TrackerLayout.UpdateWidth(unboundedWidth + margin)
-    else
-        -- If the text width exceeds the max tracker width, we set the base frame width to the max and allow text to wrap
-        TrackerLayout.UpdateWidth(trackerMaxWidth)
-    end
+    TrackerLayout.UpdateWidth(math.min(unboundedWidth + margin, trackerMaxWidth))
 
     line.label:SetWidth(math.max(1, baseFrame:GetWidth() - margin))
     line:SetWidth(line.label:GetWidth() + marginLeft)
 
-    -- If the line width is less than the minimum Tracker width then don't wrap text
-    if unboundedWidth + marginLeft < contentMaxWidth then
+    -- Manual width and header constraints can override the requested width.
+    if unboundedWidth <= line.label:GetWidth() then
         TrackerLayout.TrackLineWidth(unboundedWidth + marginLeft + rightInset)
     else
         -- We use the fontSize as reliable way to determine the line height. GetStringHeight can be inconsistent.

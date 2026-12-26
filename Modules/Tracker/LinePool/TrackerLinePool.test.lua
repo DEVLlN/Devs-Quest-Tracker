@@ -34,8 +34,8 @@ describe("TrackerLinePool", function()
         local trackerLine = QuestieLoader:ImportModule("TrackerLine")
         local trackerItemButton = QuestieLoader:ImportModule("TrackerItemButton")
         local originalNew, originalSync = trackerLine.New, trackerItemButton.SyncDetachedPosition
-        local oldCreateFrame, oldDriver = CreateFrame, RegisterStateDriver
-        local oldForever, oldLockdown, oldMaxQuests = Questie.IsForever, InCombatLockdown, C_QuestLog.GetMaxNumQuestsCanAccept
+        local oldCreateFrame, oldDriver = _G.CreateFrame, _G.RegisterStateDriver
+        local oldForever, oldLockdown, oldMaxQuests = Questie.IsForever, _G.InCombatLockdown, C_QuestLog.GetMaxNumQuestsCanAccept
         local frames, inCombat = {}, false
         local unitGlobals = {"C_NamePlate", "UnitPosition", "UnitName", "UnitIsPlayer", "UnitCanAttack",
             "UnitIsDeadOrGhost", "IsModifierKeyDown"}
@@ -46,15 +46,15 @@ describe("TrackerLinePool", function()
         local function noop() end
         local function restore()
             trackerLine.New, trackerItemButton.SyncDetachedPosition = originalNew, originalSync
-            CreateFrame, RegisterStateDriver = oldCreateFrame, oldDriver
-            Questie.IsForever, InCombatLockdown, C_QuestLog.GetMaxNumQuestsCanAccept = oldForever, oldLockdown, oldMaxQuests
+            _G.CreateFrame, _G.RegisterStateDriver = oldCreateFrame, oldDriver
+            Questie.IsForever, _G.InCombatLockdown, C_QuestLog.GetMaxNumQuestsCanAccept = oldForever, oldLockdown, oldMaxQuests
             for _, name in ipairs(unitGlobals) do
                 _G[name] = oldUnitGlobals[name]
             end
         end
 
         local ok, err = pcall(function()
-            function CreateFrame()
+            function _G.CreateFrame()
                 local frame = {
                     Show = function(self) self.shown = true end,
                     Hide = function(self) self.shown = false end,
@@ -67,21 +67,21 @@ describe("TrackerLinePool", function()
                 frames[#frames + 1] = frame
                 return frame
             end
-            RegisterStateDriver = spy.new(noop)
-            InCombatLockdown = function() return inCombat end
+            _G.RegisterStateDriver = spy.new(noop)
+            _G.InCombatLockdown = function() return inCombat end
             C_QuestLog.GetMaxNumQuestsCanAccept = function() return 0 end
             Questie.IsForever = true
             local positions = {player = 0, nameplate1 = 1, nameplate2 = 10, nameplate3 = 5, nameplate4 = 2}
-            C_NamePlate = {GetNamePlates = function()
+            _G.C_NamePlate = {GetNamePlates = function()
                 return {{namePlateUnitToken = "nameplate1"}, {namePlateUnitToken = "nameplate2"},
                     {namePlateUnitToken = "nameplate3"}, {namePlateUnitToken = "nameplate4"}}
             end}
-            UnitPosition = function(unit) return positions[unit], 0, 0, 1 end
-            UnitName = function(unit) return unit == "nameplate4" and "Hill Troll" or "Forest Troll" end
-            UnitIsPlayer = function() return false end
-            UnitCanAttack = function(_, unit) return unit ~= "target" end
-            UnitIsDeadOrGhost = function(unit) return unit == "nameplate1" end
-            IsModifierKeyDown = function() return false end
+            _G.UnitPosition = function(unit) return positions[unit], 0, 0, 1 end
+            _G.UnitName = function(unit) return unit == "nameplate4" and "Hill Troll" or "Forest Troll" end
+            _G.UnitIsPlayer = function() return false end
+            _G.UnitCanAttack = function(_, unit) return unit ~= "target" end
+            _G.UnitIsDeadOrGhost = function(unit) return unit == "nameplate1" end
+            _G.IsModifierKeyDown = function() return false end
             trackerLine.New = function()
                 return {
                     label = {GetSize = function() return 120, 12 end},
@@ -98,7 +98,7 @@ describe("TrackerLinePool", function()
             end
 
             local root = frames[1]
-            assert.spy(RegisterStateDriver).was.called_with(root, "visibility", "[combat] hide; show")
+            assert.spy(_G.RegisterStateDriver).was.called_with(root, "visibility", "[combat] hide; show")
             local line = TrackerLinePool.GetNextLine()
             line.mode, line.targetName = "objective", "Forest Troll"
             local secondLine = TrackerLinePool.GetNextLine()
@@ -119,7 +119,7 @@ describe("TrackerLinePool", function()
             assert.is_truthy(secondButton.macrotext1:find("/targetexact [noexists] Hill Troll", 1, true))
             assert.is_nil(secondButton.macrotext1:find("Forest Troll", 1, true))
 
-            C_NamePlate.GetNamePlates = function() return {{namePlateUnitToken = "nameplate1"}} end
+            _G.C_NamePlate.GetNamePlates = function() return {{namePlateUnitToken = "nameplate1"}} end
             button:PreClick("LeftButton", false)
             assert.is_nil(button.macrotext1:find("nameplate1", 1, true))
             assert.is_nil(button.macrotext1:find("/targetlasttarget", 1, true))

@@ -129,6 +129,20 @@ describe("QuestSection", function()
         assert.spy(TrackerUtils.AddQuestItemButtons).was.called(1)
     end)
 
+    it("adds Polestar guide details only to ready quest titles", function()
+        Questie.IsForever = true
+        Questie.db.profile.trackerPolestarTurnIns = true
+        local caption = stub(TrackerUtils, "PolestarCaption", function(id) return "\nPolestar: " .. id end)
+        QuestSection.Draw(_Details({
+            {quest = _Quest(1, 1), zoneName = "Elwynn Forest"},
+            {quest = _Quest(2, 0), zoneName = "Elwynn Forest"},
+        }))
+        assert.stub(caption).was.called(1)
+        assert.equal("Quest 1\nPolestar: 1", texts[2])
+        caption:revert()
+        Questie.db.profile.trackerPolestarTurnIns = nil
+    end)
+
     it("makes completed kill rows and individual loot sources independently targetable", function()
         Questie.IsForever = true
         local quest = _Quest(1, 0, {
@@ -243,14 +257,11 @@ describe("QuestSection", function()
         assert.are.same("|cFFC0C0C0Scarlet Monastery +|r", texts[3])
     end)
 
-    it("should indent the objectives of a quest with a secondary item button", function()
+    it("should reserve space on the right of the objectives of a quest with a secondary item button", function()
         local withButtons = _Quest(1, 0, {{Description = "Wolf slain: 1/5", Completed = false}})
         local withoutButtons = _Quest(2, 0, {{Description = "Bear slain: 1/5", Completed = false}})
-        TrackerUtils.AddQuestItemButtons = spy.new(function(quest, _, _, _, _, _, rePositionLine)
-            if quest.Id == 1 then
-                rePositionLine(1)
-            end
-            return true
+        TrackerUtils.AddQuestItemButtons = spy.new(function(quest)
+            return true, quest.Id == 1 and 44 or 0
         end)
 
         QuestSection.Draw(_Details({
@@ -258,10 +269,10 @@ describe("QuestSection", function()
             {quest = withoutButtons, zoneName = "Elwynn Forest"},
         }))
 
-        assert.spy(TrackerLayout.UpdateLineWidth).was.called_with(drawnLines[3], 54)
+        assert.spy(TrackerLayout.UpdateLineWidth).was.called_with(drawnLines[3], 30)
         assert.spy(TrackerLayout.UpdateLineWidth).was.called_with(drawnLines[5], 30)
-        assert.is_true(drawnLines[3].questHasSecondaryQIB)
-        assert.is_false(drawnLines[5].questHasSecondaryQIB)
+        assert.equal(44, drawnLines[3].questItemInset)
+        assert.equal(0, drawnLines[5].questItemInset)
     end)
 
     it("should draw the quest title with its own color", function()
@@ -284,16 +295,9 @@ describe("QuestSection", function()
 
     it("should not indent the title of a collapsed quest for a secondary item button", function()
         Questie.db.char.collapsedQuests = {[1] = true}
-        local LineBuilder = QuestieLoader:ImportModule("LineBuilder")
-        LineBuilder.IndentTitle = spy.new(function() end)
-        TrackerUtils.AddQuestItemButtons = function(_, _, _, _, _, _, rePositionLine)
-            rePositionLine()
-            return true
-        end
-
         QuestSection.Draw(_Details({{quest = _Quest(1, 0), zoneName = "Elwynn Forest"}}))
 
-        assert.spy(LineBuilder.IndentTitle).was.not_called()
+        assert.equal(0, drawnLines[2].questItemInset)
     end)
 
     it("should draw the remaining time of a timed quest", function()
@@ -354,6 +358,7 @@ describe("QuestSection", function()
         QuestSection.Draw(_Details({{quest = _Quest(1, 0), zoneName = "Elwynn Forest"}}))
 
         assert.are_same({"|cFFC0C0C0Elwynn Forest +|r"}, texts)
+        assert.spy(TrackerUtils.AddQuestItemButtons).was.not_called()
     end)
 
     it("should mark a collapsed category when a shown quest in it is complete", function()
@@ -454,14 +459,14 @@ describe("QuestSection", function()
     end)
 
     it("should size the failed line behind a secondary item button", function()
-        TrackerUtils.AddQuestItemButtons = function(_, _, _, _, _, _, rePositionLine)
-            rePositionLine()
-            return true
+        TrackerUtils.AddQuestItemButtons = function()
+            return true, 44
         end
 
         QuestSection.Draw(_Details({{quest = _Quest(1, -1), zoneName = "Elwynn Forest"}}))
 
-        assert.spy(TrackerLayout.UpdateLineWidth).was.called_with(drawnLines[3], 54)
+        assert.equal(44, drawnLines[3].questItemInset)
+        assert.spy(TrackerLayout.UpdateLineWidth).was.called_with(drawnLines[3], 30)
     end)
 
     it("should show failed quests as failed", function()
@@ -488,7 +493,7 @@ describe("QuestSection", function()
     end)
 
     it("should stop drawing when the item button pool is exhausted", function()
-        TrackerUtils.AddQuestItemButtons = spy.new(function() return false end)
+        TrackerUtils.AddQuestItemButtons = spy.new(function() return false, 0 end)
 
         QuestSection.Draw(_Details({
             {quest = _Quest(1, 0), zoneName = "Elwynn Forest"},

@@ -998,7 +998,7 @@ describe("QuestieQuest", function()
 
             assert.spy(Questie.Warning).was.called(1)
             assert.spy(Questie.Warning).was.called_with(
-                "The quest 42 is missing from Questie's database. Please report this on GitHub or Discord!")
+                "The quest 42 is missing from DeV’s Quest Tracker's database. Please report this on GitHub or Discord!")
             assert.is_true(Questie._sessionWarnings[42])
         end)
     end)

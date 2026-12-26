@@ -3,6 +3,11 @@ local TaintWatch = QuestieLoader:ImportModule("TaintWatch")
 ---@type QuestieCompat
 local QuestieCompat = QuestieLoader:ImportModule("QuestieCompat")
 
+---@type QuestieQuest
+local QuestieQuest = QuestieLoader:ImportModule("QuestieQuest")
+---@type HBD
+local HBD = QuestieLoader:ImportModule("HBD")
+
 ---@class TrackerUtils
 ---@field questToReveal QuestId? Focus to reveal on the next quest layout.
 local TrackerUtils = QuestieLoader:ImportModule("TrackerUtils")
@@ -655,7 +660,130 @@ function TrackerUtils.SortTurnIns(ids, details)
     end)
 end
 
-local function NavigateQuest(api, quest)
+-- Polestar 0.5.1 exposes fractional map coordinates through Nav.API.
+-- Only explicit route requests may replace a guide target.
+local function PolestarAPI()
+    local p = _G.Polestar
+    local api = p and p.Nav and p.Nav.API
+    if not api or api.version ~= 1 or type(api.Navigate) ~= "function" then return end
+    -- Hidden guides may still keep the navigation arrow visible.
+    local hidden = p.ArrowHidden or p.Hidden
+    if hidden then
+        local ok, off = pcall(hidden)
+        if not ok or off then return end
+    end
+    return api
+end
+
+-- Follow the guide as a display-only selection. It must never start another
+-- journey, change the character's focus or add an automatic pin.
+local following, listening, refreshPending
+local function ReadGuideQuest()
+    local api = PolestarAPI()
+    if not api or not api.Target or not Questie.db.profile.trackerPolestarHighlight then return end
+    local point = api.Target()
+    local id = point and point.quest
+    if type(id) == "number" and id > 0 and C_QuestLog.IsOnQuest(id) then return id end
+end
+
+function TrackerUtils.RefreshPolestarQuest()
+    local ok, id = pcall(ReadGuideQuest)
+    if not ok then id = nil end
+    if TrackerUtils.polestarQuestID == id then return end
+    TrackerUtils.polestarQuestID = id
+    if refreshPending then return end
+    refreshPending = true
+    local queued = QuestieCombatQueue:Queue(function()
+        refreshPending = nil
+        if TrackerUtils.refreshGuideMap then TrackerUtils.refreshGuideMap() end
+        if TrackerUtils.refreshGuideLog then TrackerUtils.refreshGuideLog() end
+        if QuestieTracker.started and Questie.db.profile.trackerEnabled then QuestieTracker:Update() end
+    end)
+    if queued == false then refreshPending = nil end
+end
+
+function TrackerUtils.WatchPolestar()
+    if not (Questie.db and Questie.db.profile) then return end
+    local p = _G.Polestar
+    if p and p.On and listening ~= p then
+        listening = p
+        pcall(p.On, "POLESTAR_HIDDEN", TrackerUtils.WatchPolestar)
+        pcall(p.On, "MODE_CHANGED", TrackerUtils.WatchPolestar)
+    end
+    local api = Questie.db.profile.trackerPolestarHighlight and PolestarAPI() or nil
+    if following and following ~= api then
+        pcall(following.Unfollow, "DevsQuestTracker")
+        following = nil
+    end
+    if api and not following and api.Target and api.Follow and api.Unfollow then
+        -- No pin/shows flags: Polestar keeps its own arrow and waypoints.
+        local ok, accepted = pcall(api.Follow, "DevsQuestTracker", TrackerUtils.RefreshPolestarQuest)
+        if ok and accepted then following = api end
+    end
+    TrackerUtils.RefreshPolestarQuest()
+end
+
+local function PolestarGuiding()
+    local api = PolestarAPI()
+    if not api or not api.Active then return false end
+    local ok, active = pcall(api.Active)
+    return ok and active == true
+end
+
+function TrackerUtils.PolestarNavigation()
+    local api = PolestarAPI()
+    if not api then return end
+    local path = _G.ShortestPathForever and _G.ShortestPathForever.API
+    if Questie.db.profile.trackerPolestarNavigation ~= false or not (path and path.Navigate) then return api end
+end
+
+function TrackerUtils.TryPolestarRoute(mapID, x, y, title)
+    local api = TrackerUtils.PolestarNavigation()
+    if not api or not (type(mapID) == "number" and mapID > 0 and type(x) == "number" and x >= 0 and x <= 1
+        and type(y) == "number" and y >= 0 and y <= 1) then return false end
+    local ok, routed = pcall(api.Navigate, "DevsQuestTracker", mapID, x, y, title)
+    return ok and routed == true
+end
+
+local guideSource, refreshQueued
+local function RefreshGuide()
+    if refreshQueued or not Questie.db.profile.trackerPolestarTurnIns or not Questie.db.profile.trackerEnabled then return end
+    refreshQueued = true
+    C_Timer.After(0.2, function()
+        QuestieCombatQueue:Queue(function()
+            refreshQueued = false
+            if Questie.db.profile.trackerEnabled then QuestieTracker:Update() end
+        end)
+    end)
+end
+
+local function GuideCaption(p, id)
+    if guideSource ~= p and p.On then
+        guideSource = p
+        for _, event in ipairs({"GUIDE_CHANGED", "STEP_CHANGED", "STEP_UPDATED", "GUIDE_COMPLETED", "GUIDES_REGISTERED",
+            "PACKS_CHANGED", "ROUTE_CHOSEN", "TABS_CHANGED", "STEP_SKIPPED", "POLESTAR_HIDDEN", "MODE_CHANGED"}) do
+            p.On(event, RefreshGuide)
+        end
+    end
+    if (p.Hidden and p.Hidden()) or (p.LiteMode and p.LiteMode()) or not p.Engine.GetGuide() then return end
+    if p.Compat and p.Compat.IsQuestReadyForTurnIn and not p.Compat.IsQuestReadyForTurnIn(id) then return end
+    local plan = p.RoutePlan.GetTurnIn(id)
+    if not plan or plan.status == "noGuide" then return end
+    local description = p.RoutePlan.Describe(plan)
+    if type(description) ~= "string" or description == "" then return end
+    local warning = plan.pickupOnly or plan.status == "missed" or plan.status == "skipped"
+        or plan.status == "passed" or plan.status == "unplanned"
+    return "\n" .. (warning and "|cffffbb55" or "|cffb4bdcf") .. "Polestar: " .. description .. "|r"
+end
+
+function TrackerUtils.PolestarCaption(id)
+    local p = _G.Polestar
+    if not (p and p.Engine and p.RoutePlan and Questie.db.profile.trackerPolestarTurnIns) then return "" end
+    local ok, caption = pcall(GuideCaption, p, id)
+    return ok and caption or ""
+end
+
+local function NavigateQuest(api, quest, manual)
     local mapID, x, y
     if TrackerMapEligibility.GetCapabilities(quest).canNavigateQuest then
         local location, area = DistanceUtils.GetNearestSpawnForQuest(quest)
@@ -669,15 +797,16 @@ local function NavigateQuest(api, quest)
     end
     if type(mapID) == "number" and mapID > 0 and type(x) == "number" and type(y) == "number"
         and x >= 0 and x <= 1 and y >= 0 and y <= 1 then
-        pcall(api.Navigate, "DevsQuestTracker", mapID, x, y, quest.name)
+        if manual and TrackerUtils.TryPolestarRoute(mapID, x, y, quest.name) then return end
+        if api and api.Navigate then pcall(api.Navigate, "DevsQuestTracker", mapID, x, y, quest.name) end
     end
 end
 
 function TrackerUtils.RouteSelectedQuest(id)
     local api = _G.ShortestPathForever and _G.ShortestPathForever.API
-    if not (api and api.Navigate) or Questie.db.char.TrackerFocus ~= id then return end
+    if Questie.db.char.TrackerFocus ~= id or not ((api and api.Navigate) or TrackerUtils.PolestarNavigation()) then return end
     local quest = TrackerData.RefreshQuest(id)
-    if quest then NavigateQuest(api, quest) end
+    if quest then NavigateQuest(api, quest, true) end
 end
 
 function TrackerUtils.AcceptAndReveal(id)
@@ -699,16 +828,16 @@ function TrackerUtils.AcceptAndReveal(id)
             TrackerUtils.SetQuestZoneCollapsed(quest.zoneName, false)
         end
         local tracked = QuestieCompat.GetSuperTrackedQuestID()
-        if free and not char.TrackerFocus and (not tracked or tracked == 0 or tracked == id) then
+        if free and not PolestarGuiding() and not char.TrackerFocus and (not tracked or tracked == 0 or tracked == id) then
             if TrackerUtils:FocusQuest(id) then
-                QuestieLoader:ImportModule("QuestieQuest").ToggleQuestNotes(false)
+                QuestieQuest.ToggleQuestNotes(false)
             else
                 -- A native quest can be focused even when the database has no location.
                 char.TrackerFocus = id
                 if tracked ~= id then QuestieCompat.SetSuperTrackedQuestID(id) end
             end
             local api = _G.ShortestPathForever and _G.ShortestPathForever.API
-            if quest and api and api.Navigate and (not api.Active or not api.Active())
+            if quest and not TrackerUtils.PolestarNavigation() and api and api.Navigate and (not api.Active or not api.Active())
                 and QuestieCompat.GetSuperTrackedQuestID() == id then
                 NavigateQuest(api, quest)
             end
@@ -730,12 +859,12 @@ function TrackerUtils.BetaSuffix(quest)
     local pt, area, _, yards = DistanceUtils.GetNearestSpawnForQuest(quest)
     if not pt or not area or not yards or yards >= 500000 then return extra end
     local mapID = ZoneDB:GetUiMapIdByAreaId(area)
-    local hbd = QuestieLoader:ImportModule("HBD")
-    local px, py, instance = hbd:GetPlayerWorldPosition()
+    local px, py, instance = HBD:GetPlayerWorldPosition()
     if not px or not mapID then return extra end
-    local tx, ty, other = hbd:GetWorldCoordinatesFromZone(pt[1]/100, pt[2]/100, mapID)
+    local tx, ty, other = HBD:GetWorldCoordinatesFromZone(pt[1]/100, pt[2]/100, mapID)
     if not tx or instance ~= other then return extra end
-    local angle = math.atan2(ty-py,tx-px)
+    -- HereBeDragons returns west-positive X and north-positive Y. Count from north toward west.
+    local angle = math.atan2(tx-px,ty-py)
     local direction = ({"N","NW","W","SW","S","SE","E","NE"})[1 + math.floor(angle*4/math.pi+0.5)%8]
     return extra .. (" |cffccb888%d yd %s|r"):format(math.floor(yards+0.5), direction)
 end
@@ -878,7 +1007,7 @@ function TrackerUtils.Snooze(q)
     char.betaSnooze[q.Id] = {zone=q.zoneName, since=GetRealZoneText()}
     if char.TrackerFocus == q.Id then
         TrackerUtils:UnFocus()
-        QuestieLoader:ImportModule("QuestieQuest").ToggleQuestNotes(true)
+        QuestieQuest.ToggleQuestNotes(true)
     end
     QuestieTracker:Update()
     Questie:Print("Quest snoozed. Type /devswake to restore all snoozed quests.")
@@ -1552,7 +1681,7 @@ function TrackerUtils.GetQuestItemIds(quest, complete)
         if index and index > 0 then
             local link, _, _, showWhenComplete = GetQuestLogSpecialItemInfo(index)
             nativeItemId = link and tonumber(link:match("item:(%d+)"))
-            if nativeItemId and (not questComplete or showWhenComplete) and GetItemCount(nativeItemId) > 0 then
+            if nativeItemId and (not questComplete or showWhenComplete) and (GetItemCount(nativeItemId) or 0) > 0 then
                 tinsert(usableQuestItems, nativeItemId)
             end
         end
@@ -1560,7 +1689,7 @@ function TrackerUtils.GetQuestItemIds(quest, complete)
 
     local function AddDatabaseItem(itemId)
         if not questComplete and itemId and not tContains(usableQuestItems, itemId)
-            and GetItemCount(itemId) > 0 and TrackerUtils:IsQuestItemUsable(itemId) then
+            and (GetItemCount(itemId) or 0) > 0 and TrackerUtils:IsQuestItemUsable(itemId) then
             tinsert(usableQuestItems, itemId)
         end
     end

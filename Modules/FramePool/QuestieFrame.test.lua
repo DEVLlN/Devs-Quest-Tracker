@@ -303,7 +303,9 @@ describe("QuestieFrame", function()
             IsShiftKeyDown = function() return false end,
             ChatEdit_GetActiveWindow = function() end,
         }, {__index = _G}))
-        run("DevsQuestTracker", {MapIcons = {ActivateQuestie = focus}})
+        local destination
+        run("DevsQuestTracker", {MapIcons = {ActivateQuestie = focus, UsesPolestar = function() return true end,
+            ActivateMinimapQuest = function(...) destination = {...} end}})
         local click = QuestieLoader:ImportModule("QuestieFrame").private.OnClick
         local pin = {UiMapID = 1, x = 30, y = 55, data = {Id = 123, Type = "monster", QuestData = {}}}
 
@@ -318,6 +320,13 @@ describe("QuestieFrame", function()
         click(pin, "LeftButton")
 
         assert.are.same({"monster", "complete", "available"}, focusedTypes)
+        pin.miniMapIcon = false
+        local env = getfenv(click)
+        env.IsModifierKeyDown = function() return true end
+        env.IsShiftKeyDown = env.IsModifierKeyDown
+        destination = nil
+        click(pin, "LeftButton")
+        assert.same({123, 1, .30, .55, false}, destination)
     end)
 
     it("passes the current minimap quest and exact spawn to the minimap handler", function()

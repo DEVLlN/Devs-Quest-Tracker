@@ -28,6 +28,7 @@ describe("TrackerLayout", function()
 
     before_each(function()
         Questie.db.profile.trackerFontSizeQuest = 12
+        Questie.db.profile.trackerQuestFocusButtonScale = 100
         Questie.db.profile.trackerWidthRatio = 0.5
         Questie.db.profile.trackerQuestPadding = 2
         originalGetScreenWidth = _G.GetScreenWidth
@@ -52,46 +53,48 @@ describe("TrackerLayout", function()
 
     describe("GetMargins", function()
         local function _Margins(values)
-            local margins = {left = 14, right = 30, buttonSize = 15, playButtonSize = 17, itemButtonSize = 24}
+            local margins = {left = 14, right = 30, buttonSize = 15, focusButtonSize = 15, playButtonSize = 17, itemButtonSize = 24}
             for key, value in pairs(values) do
                 margins[key] = value
             end
             return margins
         end
 
-        it("should only reserve the quest item column without optional slots", function()
-            assert.are_same(_Margins({quest = 26, objective = 38, itemButtonLeft = 0, expandQuestRight = 20, playButtonRight = -2, focusButtonRight = -2}),
+        it("reserves only the expand button when neither optional slot is visible", function()
+            assert.are_same(_Margins({quest = 17, objective = 29, expandQuestRight = 15, playButtonRight = -2, focusButtonRight = -2}),
                 TrackerLayout.GetMargins())
         end)
 
-        it("should only reserve the expand quest button width when no quest item column is shown", function()
-            TrackerLayout.SetItemColumnShown(false)
-
-            assert.are_same(_Margins({quest = 17, objective = 29, itemButtonLeft = 0, expandQuestRight = 15, playButtonRight = -2, focusButtonRight = -2}),
-                TrackerLayout.GetMargins())
+        it("scales the focus slot without changing the item size", function()
+            focusSlotShown = true
+            Questie.db.profile.trackerQuestFocusButtonScale = 200
+            local margins = TrackerLayout.GetMargins()
+            assert.equal(30, margins.focusButtonSize)
+            assert.equal(49, margins.quest)
+            assert.equal(24, margins.itemButtonSize)
         end)
 
-        it("should add a slot for the quest focus buttons left of the quest item column", function()
+        it("should add a slot for the quest focus buttons before the expand button", function()
             focusSlotShown = true
 
-            assert.are_same(_Margins({quest = 43, objective = 55, itemButtonLeft = 17, expandQuestRight = 37, playButtonRight = 15, focusButtonRight = 15}),
+            assert.are_same(_Margins({quest = 34, objective = 46, expandQuestRight = 32, playButtonRight = 15, focusButtonRight = 15}),
                 TrackerLayout.GetMargins())
         end)
 
-        it("should add a slot for the VoiceOver play buttons between the focus slot and the quest item column", function()
+        it("should add a slot for the VoiceOver play buttons between the focus slot and the expand button", function()
             focusSlotShown = true
             playSlotShown = true
 
-            assert.are_same(_Margins({quest = 62, objective = 74, itemButtonLeft = 36, expandQuestRight = 56, playButtonRight = 34, focusButtonRight = 15}),
+            assert.are_same(_Margins({quest = 53, objective = 65, expandQuestRight = 51, playButtonRight = 34, focusButtonRight = 15}),
                 TrackerLayout.GetMargins())
         end)
 
-        it("should keep the expand quest button inside the quest item column", function()
+        it("should keep the expand quest button clear of the preceding slots", function()
             for _, shown in ipairs({true, false}) do
-                TrackerLayout.SetItemColumnShown(shown)
+                playSlotShown = shown
                 local margins = TrackerLayout.GetMargins()
 
-                assert.is_true(margins.expandQuestRight - margins.buttonSize >= margins.itemButtonLeft)
+                assert.is_true(margins.expandQuestRight - margins.buttonSize >= margins.playButtonRight + 2)
                 assert.is_true(margins.expandQuestRight <= margins.quest - 2)
             end
         end)
@@ -102,9 +105,34 @@ describe("TrackerLayout", function()
             focusSlotShown = true
             local with = TrackerLayout.GetMargins()
 
-            for _, key in ipairs({"itemButtonLeft", "expandQuestRight", "playButtonRight"}) do
+            for _, key in ipairs({"expandQuestRight", "playButtonRight"}) do
                 assert.are_same(without.quest - without[key], with.quest - with[key])
             end
+        end)
+    end)
+
+    describe("bottom of the tracker", function()
+        local function height(mode, measured, labelHeight, rowHeight, icon)
+            local last = {mode = mode, GetHeight = function() return rowHeight end,
+                label = {GetHeight = function() return labelHeight end, GetStringHeight = function() return measured end}}
+            local pool = {GetHighestIndex = function() return 2 end, GetLine = function(i)
+                if i == 2 then return last end
+                return {GetHeight = function() return 20 end}
+            end}
+            return TrackerLayout.ContentHeight(pool, icon)
+        end
+
+        it("keeps the Camping + header intact before and after its text loads", function()
+            assert.equal(40, height("zone", 0, 16, 20))
+            assert.equal(40, height("zone", 14, 16, 20))
+            assert.equal(44, height("zone", 20, 16, 20))
+        end)
+
+        it("preserves a wrapped caption, final icon and objective padding", function()
+            assert.equal(66, height("quest", 42, 42, 46))
+            assert.equal(55, height("quest", 14, 14, 18, 32))
+            assert.equal(45, height("objective", 14, 14, 25))
+            assert.is_nil(TrackerLayout.ContentHeight({GetHighestIndex = function() return 0 end}))
         end)
     end)
 
@@ -183,9 +211,9 @@ describe("TrackerLayout", function()
         end)
     end)
 
-    describe("GetBaseFrame", function()
-        it("should return the base frame and its width", function()
-            assert.are.equal(baseFrame, TrackerLayout.GetBaseFrame())
+    describe("GetBaseFrameWidth", function()
+        it("should return the base frame width", function()
+            baseFrameWidth = 300
             assert.are_same(300, TrackerLayout.GetBaseFrameWidth())
         end)
     end)
@@ -200,6 +228,24 @@ describe("TrackerLayout", function()
             assert.are_same(100, line.label.width)
             assert.are_same(120, line.width)
             assert.are_same(120, TrackerLayout.GetLineWidth())
+        end)
+
+        it("measures wrapped height using the actual manual width and item inset", function()
+            TrackerLayout.Initialize(baseFrame, function() baseFrameWidth = 200 end, updateHeight)
+            local line = _CreateLine(180, 105)
+            line.questItemInset = 44
+            TrackerLayout.UpdateLineWidth(line, 20)
+            assert.equal(106, line.label.width)
+            assert.equal(27, line.height)
+            assert.equal(169, TrackerLayout.GetLineWidth())
+        end)
+
+        it("counts the right inset only once when the line fits", function()
+            local line = _CreateLine(390, 380)
+            line.questItemInset = 44
+            TrackerLayout.UpdateLineWidth(line, 20)
+            assert.spy(updateWidth).was.called_with(484)
+            assert.equal(454, TrackerLayout.GetLineWidth())
         end)
 
         it("should use the max tracker width and wrap a line that does not fit", function()

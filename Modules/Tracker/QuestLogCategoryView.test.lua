@@ -104,6 +104,18 @@ describe("QuestLogCategoryView", function()
         update = nil
     end)
 
+    it("highlights the guide quest until the player selects a different quest", function()
+        local utils = QuestieLoader:ImportModule("TrackerUtils")
+        utils.polestarQuestID = 20
+        update()
+        assert.is_true(rows[2].questieSelection.shown)
+        Questie.db.char.TrackerFocus = 10
+        update()
+        assert.is_true(rows[1].questieSelection.shown)
+        assert.is_false(rows[2].questieSelection.shown)
+        utils.polestarQuestID = nil
+    end)
+
     it("reuses native rows and lays out completed, pinned, dungeons, then other zones", function()
         update()
         assert.spy(_G.ExpandQuestHeader).was.called_with(1, true)

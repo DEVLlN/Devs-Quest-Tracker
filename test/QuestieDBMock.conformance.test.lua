@@ -320,18 +320,24 @@ describe("QuestieDBMock conformance with LibQuestieDB", function()
         end)
 
         it("supports the shared-enum contract and older consumer contracts", function()
+            -- The provider can add contracts while retaining the shared-enum API.
+            -- Exercise the same supported range and first unsupported version on both sides.
+            local current = provider.contractVersion
+            assert.is_true(current >= 5)
+            mock.contractVersion = current
             local seen = Conform(function(lib)
                 local ok, message = lib.RequireContract(5)
                 return {
                     ok = ok, message = message,
                     contract1 = lib.RequireContract(1), contract2 = lib.RequireContract(2),
                     contract3 = lib.RequireContract(3), contract4 = lib.RequireContract(4),
-                    future = lib.RequireContract(6), nonNumeric = lib.RequireContract("5"),
+                    current = lib.RequireContract(current), future = lib.RequireContract(current + 1),
+                    nonNumeric = lib.RequireContract("5"),
                 }
             end)
             assert.are_same({
                 ok = true, contract1 = true, contract2 = true, contract3 = true, contract4 = true,
-                future = false, nonNumeric = false,
+                current = true, future = false, nonNumeric = false,
             }, seen)
         end)
     end)

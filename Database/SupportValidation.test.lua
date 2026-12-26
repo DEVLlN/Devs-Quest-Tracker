@@ -294,7 +294,7 @@ describe("SupportValidation", function()
     it("uses modern addon version metadata when available", function()
         _G.C_AddOns = {GetAddOnMetadata = function(addon, key)
             assert.are_equal("Version", key)
-            return ({Questie = "v11", QuestieDB = "v2"})[addon]
+            return ({DevsQuestTracker = "v11", QuestieDB = "v2"})[addon]
         end}
         local _, report = validation.ValidateQuestXP({}, 1)
         assert.matches("Questie version: v11; QuestieDB version: v2", report, 1, true)
@@ -302,7 +302,7 @@ describe("SupportValidation", function()
 
     it("uses legacy addon metadata and handles a missing provider version", function()
         _G.GetAddOnMetadata = function(addon)
-            return ({Questie = "v11"})[addon]
+            return ({DevsQuestTracker = "v11"})[addon]
         end
         local _, report = validation.ValidateQuestXP({}, 1)
         assert.matches("Questie version: v11; QuestieDB version: unknown", report, 1, true)

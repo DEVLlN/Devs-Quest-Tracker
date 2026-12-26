@@ -429,6 +429,10 @@ end
 -- one area: `slot` (area, or area.own), on `cv` (the canvas it's drawn on) placed from `anchor` (the world's
 -- top left, in the art's units), at `level`
 local function ShowAreaOn(slot, cv, anchor, level, questID, mapID)
+    if mod.polestarWorldAreas and mod.polestarWorldAreas[questID] then
+        HideArea(slot)
+        return
+    end
 	local f = slot.frame
 	if not f then
 		if area.failed then return end
@@ -534,6 +538,8 @@ function mod.QuestAreaAt(u, v)
         if id then return id, zone end
     end
 end
+
+mod.RefreshQuestAreas = ShowArea
 
 function mod.SetActiveQuestAreas(found)
     area.active = nil

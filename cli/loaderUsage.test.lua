@@ -174,6 +174,7 @@ function Something.Update()
             "DevsQuestTracker_Wrath.toc",
             "DevsQuestTracker_Cata.toc",
             "DevsQuestTracker_Mists.toc",
+            "DevsQuestTracker_Forever.toc",
         }
 
         it("has no runtime call outside the reviewed files", function()

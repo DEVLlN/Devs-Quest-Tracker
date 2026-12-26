@@ -25,7 +25,6 @@ describe("TrackerUtils", function()
     local originalGlobals, originalExpansion, originalIsCata, originalIsWotlk
     local globalNames = {"C_Map", "GetNumQuestWatches", "GetQuestLogIndexByID",
         "IsQuestWatched", "GetQuestLogCompletionText"}
-    local rePositionLineMock
     local match = require("luassert.match")
     local _ = match._ -- any match
 
@@ -60,7 +59,8 @@ describe("TrackerUtils", function()
         QuestieTracker = QuestieLoader:ImportModule("QuestieTracker")
         QuestieTracker.GetNumTrackedQuests = function() return 0 end
         QuestieTracker.IsTrackedByQuestie = function() return false end
-        QuestieLoader:ImportModule("TrackerLayout").GetMargins = function() return {quest = 43, itemButtonLeft = 17} end
+        dofile("Modules/Tracker/TrackerLayout.lua")
+        QuestieLoader:ImportModule("TrackerLayout").GetMargins = function() return {quest = 43, itemButtonSize = 12} end
         trackerQuests = {}
         TrackerData = QuestieLoader:ImportModule("TrackerData")
         TrackerData.Refresh = spy.new(function() return trackerQuests end)
@@ -77,7 +77,6 @@ describe("TrackerUtils", function()
         dofile("Modules/Tracker/TrackerUtils.lua")
         TrackerUtils = QuestieLoader:ImportModule("TrackerUtils")
 
-        rePositionLineMock = spy.new(function() end)
     end)
 
     after_each(function()
@@ -629,6 +628,178 @@ describe("TrackerUtils", function()
         end)
     end)
 
+    it("uses north-positive Y and west-positive X for all eight quest bearings", function()
+        local distance = QuestieLoader:ImportModule("DistanceUtils")
+        local hbd = QuestieLoader:ImportModule("HBD")
+        local x, y
+        local nearest = stub(distance, "GetNearestSpawnForQuest", function() return {50, 50}, 12, "Mob", 10 end)
+        local zone = stub(QuestieLoader:ImportModule("ZoneDB"), "GetUiMapIdByAreaId", function() return 1429 end)
+        local player = stub(hbd, "GetPlayerWorldPosition", function() return 100, 200, 0 end)
+        local target = stub(hbd, "GetWorldCoordinatesFromZone", function() return 100+x, 200+y, 0 end)
+        local old = Questie.db.profile.betaDistance
+        Questie.db.profile.betaDistance = true
+        local bearings = {}
+        for i, offset in ipairs({{0,1},{1,1},{1,0},{1,-1},{0,-1},{-1,-1},{-1,0},{-1,1}}) do
+            x,y = unpack(offset)
+            bearings[i] = TrackerUtils.BetaSuffix({}):match("yd (%u+)")
+        end
+        Questie.db.profile.betaDistance = old
+        nearest:revert()
+        zone:revert()
+        player:revert()
+        target:revert()
+        assert.same({"N","NW","W","SW","S","SE","E","NE"}, bearings)
+    end)
+
+    describe("Polestar", function()
+        local old, path, p, callbacks, previousTimer
+        before_each(function()
+            old, path, previousTimer = _G.Polestar, _G.ShortestPathForever, _G.C_Timer
+            callbacks = {}
+            local calls = spy.new(function() return true end)
+            p = {
+                calls = calls,
+                Nav = {API = {version = 1, Navigate = function(...) return calls(...) end}},
+                On = function(event, cb) assert.is_nil(callbacks[event]) callbacks[event] = cb end,
+                Engine = {GetGuide = function() return {} end},
+                RoutePlan = {GetTurnIn = function(id) return {status = "skipped", step = id} end,
+                    Describe = function(plan) return "Step " .. plan.step end},
+            }
+            _G.Polestar = p
+            Questie.db.profile.trackerPolestarTurnIns = true
+        end)
+        after_each(function()
+            _G.Polestar, _G.ShortestPathForever, _G.C_Timer = old, path, previousTimer
+        end)
+        it("follows the active guide and clears captions when hidden or unavailable", function()
+            assert.equal("\n|cffffbb55Polestar: Step 42|r", TrackerUtils.PolestarCaption(42))
+            p.Hidden = function() return true end
+            assert.equal("", TrackerUtils.PolestarCaption(42))
+            p.Hidden = nil
+            p.Compat = {IsQuestReadyForTurnIn = function() return false end}
+            assert.equal("", TrackerUtils.PolestarCaption(42))
+            p.Compat = nil
+            p.RoutePlan.GetTurnIn = function() error("guide unloading") end
+            assert.equal("", TrackerUtils.PolestarCaption(42))
+            _G.Polestar = nil
+            assert.equal("", TrackerUtils.PolestarCaption(42))
+        end)
+        it("queues one combat-safe refresh for a burst of guide events", function()
+            Questie.db.profile.trackerEnabled = true
+            local scheduled, queued
+            _G.C_Timer = {After = function(_, f) assert.is_nil(scheduled) scheduled = f end}
+            local queue = stub(QuestieLoader:ImportModule("QuestieCombatQueue"), "Queue", function(_, f) queued = f end)
+            local redraw = stub(QuestieTracker, "Update", function() end)
+            TrackerUtils.PolestarCaption(42)
+            callbacks.STEP_CHANGED()
+            callbacks.STEP_UPDATED()
+            scheduled()
+            assert.stub(redraw).was.not_called()
+            queued()
+            assert.stub(redraw).was.called(1)
+            queue:revert()
+            redraw:revert()
+        end)
+        it("follows only logged guide quests without changing focus, pins or the arrow", function()
+            local api, id, notify, removed = p.Nav.API, 42
+            local oldLog = _G.C_QuestLog
+            _G.C_QuestLog = {IsOnQuest = function(q) return q == 42 or q == 43 end}
+            api.Target = function() return {quest = id} end
+            api.Follow = function(owner, cb, options)
+                assert.equal("DevsQuestTracker", owner)
+                assert.is_nil(options)
+                notify = cb
+                return true
+            end
+            api.Unfollow = function(owner) removed = owner end
+            local queue = stub(QuestieLoader:ImportModule("QuestieCombatQueue"), "Queue", function(_, f) f() end)
+            local map, log = spy.new(function() end), spy.new(function() end)
+            TrackerUtils.refreshGuideMap, TrackerUtils.refreshGuideLog = map, log
+            Questie.db.profile.trackerPolestarHighlight = true
+            TrackerUtils.WatchPolestar()
+            assert.equal(42, TrackerUtils.polestarQuestID)
+            notify()
+            assert.spy(map).was.called(1)
+            id = 43
+            notify()
+            assert.equal(43, TrackerUtils.polestarQuestID)
+            id = 99
+            notify()
+            assert.is_nil(TrackerUtils.polestarQuestID)
+            assert.spy(log).was.called(3)
+            id = 42
+            notify()
+            p.ArrowHidden = function() return true end
+            callbacks.POLESTAR_HIDDEN()
+            assert.is_nil(TrackerUtils.polestarQuestID)
+            assert.equal("DevsQuestTracker", removed)
+            p.ArrowHidden = nil
+            callbacks.POLESTAR_HIDDEN()
+            assert.equal(42, TrackerUtils.polestarQuestID)
+            Questie.db.profile.trackerPolestarHighlight = false
+            TrackerUtils.WatchPolestar()
+            assert.is_nil(TrackerUtils.polestarQuestID)
+            assert.is_nil(Questie.db.char.TrackerFocus)
+            assert.spy(p.calls).was.not_called()
+            TrackerUtils.refreshGuideMap, TrackerUtils.refreshGuideLog = nil, nil
+            _G.C_QuestLog = oldLog
+            queue:revert()
+        end)
+
+        it("leaves active Polestar directions alone when accepting a quest", function()
+            local timer, log = _G.C_Timer, _G.C_QuestLog
+            local queue = stub(QuestieLoader:ImportModule("QuestieCombatQueue"), "Queue", function(_, f) f() end)
+            local compat = QuestieLoader:ImportModule("QuestieCompat")
+            local tracked = stub(compat, "GetSuperTrackedQuestID", function() return 0 end)
+            local focus = stub(TrackerUtils, "FocusQuest", function() return false end)
+            local redraw = stub(QuestieTracker, "Update", function() end)
+            p.Nav.API.Active = function() return true end
+            _G.C_Timer = {After = function(_, f) f() end}
+            _G.C_QuestLog = {IsOnQuest = function() return true end}
+            local ok, err = pcall(TrackerUtils.AcceptAndReveal, 42)
+            _G.C_Timer, _G.C_QuestLog = timer, log
+            assert.is_true(ok, err)
+            assert.stub(focus).was.not_called()
+            assert.stub(redraw).was.called(1)
+            focus:revert()
+            tracked:revert()
+            queue:revert()
+            redraw:revert()
+        end)
+        it("automatically prefers an active Polestar arrow and falls back while hidden or unloaded", function()
+            dofile("Modules/Options/QuestieOptionsDefaults.lua")
+            Questie.db.profile = QuestieLoader:ImportModule("QuestieOptionsDefaults"):Load().profile
+            assert.is_true(Questie.db.profile.trackerPolestarTurnIns)
+            assert.is_true(Questie.db.profile.trackerPolestarNavigation)
+            _G.ShortestPathForever = {API = {Navigate = function() end}}
+            assert.is_true(TrackerUtils.TryPolestarRoute(12, .3, .6))
+            p.Hidden = function() return true end
+            assert.is_false(TrackerUtils.TryPolestarRoute(12, .3, .6))
+            p.ArrowHidden = function() return false end
+            assert.is_true(TrackerUtils.TryPolestarRoute(12, .3, .6))
+            p.ArrowHidden = function() return true end
+            assert.is_false(TrackerUtils.TryPolestarRoute(12, .3, .6))
+            _G.Polestar = nil
+            assert.is_false(TrackerUtils.TryPolestarRoute(12, .3, .6))
+        end)
+        it("respects navigation preference and fails over without altering coordinates", function()
+            _G.ShortestPathForever = {API = {Navigate = function() end}}
+            Questie.db.profile.trackerPolestarNavigation = false
+            assert.is_false(TrackerUtils.TryPolestarRoute(12, .3, .6, "Turn in"))
+            Questie.db.profile.trackerPolestarNavigation = true
+            assert.is_true(TrackerUtils.TryPolestarRoute(12, .3, .6, "Turn in"))
+            assert.is_false(TrackerUtils.TryPolestarRoute(12, 30, 60))
+            assert.spy(p.calls).was.called(1)
+            assert.spy(p.calls).was.called_with("DevsQuestTracker", 12, .3, .6, "Turn in")
+            p.Nav.API.Navigate = function() error("nav unloaded") end
+            assert.is_false(TrackerUtils.TryPolestarRoute(12, .3, .6))
+            _G.ShortestPathForever = nil
+            Questie.db.profile.trackerPolestarNavigation = false
+            p.Nav.API.Navigate = function() return true end
+            assert.is_true(TrackerUtils.TryPolestarRoute(12, .3, .6))
+        end)
+    end)
+
     describe("GetQuestItemIds", function()
         it("returns owned, usable candidates in button order without touching frames", function()
             getItemSpellMock.returns("Use Quest Item", 111)
@@ -707,15 +878,15 @@ describe("TrackerUtils", function()
             }
             local line = _GetMockedLine()
 
-            local shouldContinue = TrackerUtils.AddQuestItemButtons(quest, 0, line, 12, {}, false, rePositionLineMock)
+            local shouldContinue, inset = TrackerUtils.AddQuestItemButtons(quest, 0, line, false, true)
 
             assert.is_true(shouldContinue)
             assert.spy(button.SetItem).was.called_with(_, 123, 1, 12, false)
             assert.is_true(button:IsVisible())
 
-            assert.is_false(line.expandQuest:IsVisible())
+            assert.is_true(line.expandQuest:IsVisible())
 
-            assert.spy(rePositionLineMock).was.not_called()
+            assert.equal(4, inset)
         end)
 
         it("should add single requiredSourceItems entry as primary button", function()
@@ -737,15 +908,15 @@ describe("TrackerUtils", function()
             }
             local line = _GetMockedLine()
 
-            local shouldContinue = TrackerUtils.AddQuestItemButtons(quest, 0, line, 12, {}, false, rePositionLineMock)
+            local shouldContinue, inset = TrackerUtils.AddQuestItemButtons(quest, 0, line, false, true)
 
             assert.is_true(shouldContinue)
             assert.spy(button.SetItem).was.called_with(_, 456, 1, 12, false)
             assert.is_true(button:IsVisible())
 
-            assert.is_false(line.expandQuest:IsVisible())
+            assert.is_true(line.expandQuest:IsVisible())
 
-            assert.spy(rePositionLineMock).was.not_called()
+            assert.equal(4, inset)
         end)
 
         it("should add single objective item entry as primary button", function()
@@ -771,15 +942,15 @@ describe("TrackerUtils", function()
             }
             local line = _GetMockedLine()
 
-            local shouldContinue = TrackerUtils.AddQuestItemButtons(quest, 0, line, 12, {}, false, rePositionLineMock)
+            local shouldContinue, inset = TrackerUtils.AddQuestItemButtons(quest, 0, line, false, true)
 
             assert.is_true(shouldContinue)
             assert.spy(button.SetItem).was.called_with(_, 123, 1, 12, false)
             assert.is_true(button:IsVisible())
 
-            assert.is_false(line.expandQuest:IsVisible())
+            assert.is_true(line.expandQuest:IsVisible())
 
-            assert.spy(rePositionLineMock).was.not_called()
+            assert.equal(4, inset)
         end)
 
         it("should add sourceItemId as primary button and single requiredSourceItems as secondary button", function()
@@ -813,7 +984,7 @@ describe("TrackerUtils", function()
             }
             local line = _GetMockedLine()
 
-            local shouldContinue = TrackerUtils.AddQuestItemButtons(quest, 0, line, 12, {}, false, rePositionLineMock)
+            local shouldContinue, inset = TrackerUtils.AddQuestItemButtons(quest, 0, line, false, true)
 
             assert.is_true(shouldContinue)
             assert.spy(primaryButton.SetItem).was.called_with(_, 123, 1, 12, false)
@@ -821,9 +992,9 @@ describe("TrackerUtils", function()
             assert.is_true(primaryButton:IsVisible())
             assert.is_true(secondaryButton:IsVisible())
 
-            assert.is_false(line.expandQuest:IsVisible())
+            assert.is_true(line.expandQuest:IsVisible())
 
-            assert.spy(rePositionLineMock).was.called()
+            assert.equal(20, inset)
         end)
 
         it("should add sourceItemId as primary button and single objective item as secondary button", function()
@@ -863,19 +1034,19 @@ describe("TrackerUtils", function()
             primaryButton.SetPoint = spy.new(function() end)
             secondaryButton.SetPoint = spy.new(function() end)
 
-            local shouldContinue = TrackerUtils.AddQuestItemButtons(quest, 0, line, 12, {}, false, rePositionLineMock)
+            local shouldContinue, inset = TrackerUtils.AddQuestItemButtons(quest, 0, line, false, true)
 
             assert.is_true(shouldContinue)
-            assert.spy(primaryButton.SetPoint).was.called_with(_, "TOPLEFT", _, "TOPLEFT", 17, 1)
-            assert.spy(secondaryButton.SetPoint).was.called_with(_, "TOPLEFT", _, "TOPLEFT", 43, 1)
+            assert.spy(primaryButton.SetPoint).was.called_with(_, "TOPRIGHT", line, "TOPRIGHT", 0, 1)
+            assert.spy(secondaryButton.SetPoint).was.called_with(_, "TOPRIGHT", line, "TOPRIGHT", -16, 1)
             assert.spy(primaryButton.SetItem).was.called_with(_, 123, 1, 12, false)
             assert.spy(secondaryButton.SetItem).was.called_with(_, 456, 1, 12, false)
             assert.is_true(primaryButton:IsVisible())
             assert.is_true(secondaryButton:IsVisible())
 
-            assert.is_false(line.expandQuest:IsVisible())
+            assert.is_true(line.expandQuest:IsVisible())
 
-            assert.spy(rePositionLineMock).was.called()
+            assert.equal(20, inset)
         end)
 
         it("should add multiple requiredSourceItems entries as primary and secondary buttons", function()
@@ -908,7 +1079,7 @@ describe("TrackerUtils", function()
             }
             local line = _GetMockedLine()
 
-            local shouldContinue = TrackerUtils.AddQuestItemButtons(quest, 0, line, 12, {}, false, rePositionLineMock)
+            local shouldContinue, inset = TrackerUtils.AddQuestItemButtons(quest, 0, line, false, true)
 
             assert.is_true(shouldContinue)
             assert.spy(primaryButton.SetItem).was.called_with(_, 123, 1, 12, false)
@@ -916,9 +1087,9 @@ describe("TrackerUtils", function()
             assert.is_true(primaryButton:IsVisible())
             assert.is_true(secondaryButton:IsVisible())
 
-            assert.is_false(line.expandQuest:IsVisible())
+            assert.is_true(line.expandQuest:IsVisible())
 
-            assert.spy(rePositionLineMock).was.called()
+            assert.equal(20, inset)
         end)
 
         it("should add second item of requiredSourceItems as primary button if first is not in the inventory", function()
@@ -945,13 +1116,13 @@ describe("TrackerUtils", function()
             }
             local line = _GetMockedLine()
 
-            local shouldContinue = TrackerUtils.AddQuestItemButtons(quest, 0, line, 12, {}, false, rePositionLineMock)
+            local shouldContinue, inset = TrackerUtils.AddQuestItemButtons(quest, 0, line, false, true)
 
             assert.is_true(shouldContinue)
             assert.spy(primaryButton.SetItem).was.called_with(_, 456, 1, 12, false)
             assert.is_true(primaryButton:IsVisible())
 
-            assert.is_false(line.expandQuest:IsVisible())
+            assert.is_true(line.expandQuest:IsVisible())
         end)
 
         it("should show expandQuest button without quest item", function()
@@ -962,11 +1133,11 @@ describe("TrackerUtils", function()
             }
             local line = _GetMockedLine()
 
-            TrackerUtils.AddQuestItemButtons(quest, 0, line, 12, {}, false, rePositionLineMock)
+            local _, inset = TrackerUtils.AddQuestItemButtons(quest, 0, line, false, true)
 
             assert.is_true(line.expandQuest:IsVisible())
 
-            assert.spy(rePositionLineMock).was.not_called()
+            assert.equal(0, inset)
         end)
 
         it("should hide expandQuest button for complete quests without quest item and collapseCompletedQuests is true", function()
@@ -978,36 +1149,18 @@ describe("TrackerUtils", function()
             }
             local line = _GetMockedLine()
 
-            TrackerUtils.AddQuestItemButtons(quest, 1, line, 12, {}, true, rePositionLineMock)
+            local _, inset = TrackerUtils.AddQuestItemButtons(quest, 1, line, true, false)
 
             assert.is_false(line.expandQuest:IsVisible())
 
-            assert.spy(rePositionLineMock).was.not_called()
+            assert.equal(0, inset)
         end)
 
         it("should show expandQuest button and hide item buttons when quest is collapsed", function()
             Questie.db.char.collapsedQuests[1] = true
             getItemSpellMock.returns("Use Quest Item", 111)
             getItemCountMock.returns(1)
-            local primaryButton, secondaryButton = CreateFrame("Button"), CreateFrame("Button")
-            local buttonIndex = 0
-
-            TrackerLinePool.GetNextItemButton = function()
-                if buttonIndex == 0 then
-                    primaryButton.SetItem = spy.new(function()
-                        return true
-                    end)
-                    primaryButton:Hide() -- initially item buttons are hidden
-                    buttonIndex = buttonIndex + 1
-                    return primaryButton
-                else
-                    secondaryButton.SetItem = spy.new(function()
-                        return true
-                    end)
-                    secondaryButton:Hide() -- initially item buttons are hidden
-                    return secondaryButton
-                end
-            end
+            TrackerLinePool.GetNextItemButton = spy.new(function() end)
             local quest = {
                 Id = 1,
                 sourceItemId = 123,
@@ -1017,15 +1170,13 @@ describe("TrackerUtils", function()
             }
             local line = _GetMockedLine()
 
-            TrackerUtils.AddQuestItemButtons(quest, 0, line, 12, {}, false, rePositionLineMock)
+            TrackerUtils.AddQuestItemButtons(quest, 0, line, false, true)
 
-            assert.is_false(primaryButton:IsVisible())
-            assert.is_false(secondaryButton:IsVisible())
+            assert.spy(TrackerLinePool.GetNextItemButton).was.not_called()
             assert.is_true(line.expandQuest:IsVisible())
         end)
 
         it("should show expandQuest button when no primary button is added", function()
-            Questie.db.char.collapsedQuests[1] = true
             getItemSpellMock.returns("Use Quest Item", 111)
             getItemCountMock.returns(1)
             local primaryButton = CreateFrame("Button")
@@ -1046,7 +1197,7 @@ describe("TrackerUtils", function()
             }
             local line = _GetMockedLine()
 
-            TrackerUtils.AddQuestItemButtons(quest, 0, line, 12, {}, false, rePositionLineMock)
+            TrackerUtils.AddQuestItemButtons(quest, 0, line, false, true)
 
             assert.is_false(primaryButton:IsVisible())
             assert.is_true(line.expandQuest:IsVisible())
@@ -1057,25 +1208,7 @@ describe("TrackerUtils", function()
             Questie.db.profile.collapseCompletedQuests = true
             getItemSpellMock.returns("Use Quest Item", 111)
             getItemCountMock.returns(1)
-            local primaryButton, secondaryButton = CreateFrame("Button"), CreateFrame("Button")
-            local buttonIndex = 0
-
-            TrackerLinePool.GetNextItemButton = function()
-                if buttonIndex == 0 then
-                    primaryButton.SetItem = spy.new(function()
-                        return true
-                    end)
-                    primaryButton:Hide() -- initially item buttons are hidden
-                    buttonIndex = buttonIndex + 1
-                    return primaryButton
-                else
-                    secondaryButton.SetItem = spy.new(function()
-                        return true
-                    end)
-                    secondaryButton:Hide() -- initially item buttons are hidden
-                    return secondaryButton
-                end
-            end
+            TrackerLinePool.GetNextItemButton = spy.new(function() end)
             local quest = {
                 Id = 1,
                 sourceItemId = 123,
@@ -1085,49 +1218,9 @@ describe("TrackerUtils", function()
             }
             local line = _GetMockedLine()
 
-            TrackerUtils.AddQuestItemButtons(quest, 0, line, 12, {}, true, rePositionLineMock)
+            TrackerUtils.AddQuestItemButtons(quest, 0, line, true, false)
 
-            assert.is_false(primaryButton:IsVisible())
-            assert.is_false(secondaryButton:IsVisible())
-            assert.is_false(line.expandQuest:IsVisible())
-        end)
-
-        it("should hide item buttons when zone is collapsed", function()
-            Questie.db.char.collapsedZones["Durotar"] = true
-            getItemSpellMock.returns("Use Quest Item", 111)
-            getItemCountMock.returns(1)
-            local primaryButton, secondaryButton = CreateFrame("Button"), CreateFrame("Button")
-            local buttonIndex = 0
-
-            TrackerLinePool.GetNextItemButton = function()
-                if buttonIndex == 0 then
-                    primaryButton.SetItem = spy.new(function()
-                        return true
-                    end)
-                    primaryButton:Hide() -- initially item buttons are hidden
-                    buttonIndex = buttonIndex + 1
-                    return primaryButton
-                else
-                    secondaryButton.SetItem = spy.new(function()
-                        return true
-                    end)
-                    secondaryButton:Hide() -- initially item buttons are hidden
-                    return secondaryButton
-                end
-            end
-            local quest = {
-                Id = 1,
-                sourceItemId = 123,
-                requiredSourceItems = {456},
-                Objectives = {},
-                ObjectiveData = {},
-            }
-            local line = _GetMockedLine()
-
-            TrackerUtils.AddQuestItemButtons(quest, 0, line, 12, {}, false, rePositionLineMock)
-
-            assert.is_false(primaryButton:IsVisible())
-            assert.is_false(secondaryButton:IsVisible())
+            assert.spy(TrackerLinePool.GetNextItemButton).was.not_called()
             assert.is_false(line.expandQuest:IsVisible())
         end)
 
@@ -1148,8 +1241,17 @@ describe("TrackerUtils", function()
                 indexMock:revert()
             end)
 
+            it("skips missing bag counts and still offers other owned items", function()
+                getItemCountMock.invokes(function(id) if id == 456 then return 1 end end)
+                getItemSpellMock.returns("Use Book")
+                quest.sourceItemId = 123
+                quest.requiredSourceItems = {456}
+                local items = TrackerUtils.GetQuestItemIds(quest, 0)
+                assert.same({456}, items)
+            end)
+
             it("uses Blizzard's quest item without database metadata", function()
-                TrackerUtils.AddQuestItemButtons(quest, 0, _GetMockedLine(), 12, {}, false, rePositionLineMock)
+                TrackerUtils.AddQuestItemButtons(quest, 0, _GetMockedLine(), false, true)
 
                 assert.spy(_G.GetQuestLogSpecialItemInfo).was.called_with(2)
                 assert.spy(button.SetItem).was.called_with(button, 90001, 91741, 12, true)
@@ -1161,7 +1263,7 @@ describe("TrackerUtils", function()
                 getItemSpellMock.returns("Use Item")
                 quest.sourceItemId = 456
 
-                TrackerUtils.AddQuestItemButtons(quest, 0, _GetMockedLine(), 12, {}, false, rePositionLineMock)
+                TrackerUtils.AddQuestItemButtons(quest, 0, _GetMockedLine(), false, true)
 
                 assert.spy(button.SetItem).was.called(1)
                 assert.spy(button.SetItem).was.called_with(button, 456, 91741, 12, false)
@@ -1173,7 +1275,7 @@ describe("TrackerUtils", function()
                 quest.requiredSourceItems = {90001}
                 quest.ObjectiveData = {{Type = "item", Id = 90001}}
 
-                TrackerUtils.AddQuestItemButtons(quest, 0, _GetMockedLine(), 12, {}, false, rePositionLineMock)
+                TrackerUtils.AddQuestItemButtons(quest, 0, _GetMockedLine(), false, true)
 
                 assert.spy(TrackerLinePool.GetNextItemButton).was.called(1)
                 assert.spy(button.SetItem).was.called_with(button, 90001, 91741, 12, true)
@@ -1182,7 +1284,7 @@ describe("TrackerUtils", function()
             it("keeps a native action explicitly allowed after completion", function()
                 _G.GetQuestLogSpecialItemInfo = function() return "|Hitem:90001|h[Book]|h", nil, 1, true end
 
-                TrackerUtils.AddQuestItemButtons(quest, 1, _GetMockedLine(), 12, {}, true, rePositionLineMock)
+                TrackerUtils.AddQuestItemButtons(quest, 1, _GetMockedLine(), true, false)
 
                 assert.spy(button.SetItem).was.called_with(button, 90001, 91741, 12, true)
             end)
@@ -1190,7 +1292,7 @@ describe("TrackerUtils", function()
             it("hides a native action on additional Questie completion unless Blizzard allows it", function()
                 quest.isComplete = true
 
-                TrackerUtils.AddQuestItemButtons(quest, 0, _GetMockedLine(), 12, {}, true, rePositionLineMock)
+                TrackerUtils.AddQuestItemButtons(quest, 0, _GetMockedLine(), true, false)
 
                 assert.spy(TrackerLinePool.GetNextItemButton).was.not_called()
             end)
@@ -1202,6 +1304,9 @@ describe("TrackerUtils", function()
             line:SetSize(1, 1)
             line.label = CreateFrame("Button")
             line.expandQuest = CreateFrame("Button")
+            function line.expandQuest:SetShown(shown)
+                if shown then self:Show() else self:Hide() end
+            end
             line.expandQuest:Hide()
             line.expandZone = {zoneId = "Durotar"}
             return line

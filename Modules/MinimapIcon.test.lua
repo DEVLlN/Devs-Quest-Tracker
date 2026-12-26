@@ -439,14 +439,14 @@ describe("MinimapIcon", function()
         MinimapIcon.private.OnClick(newMinimapFrame(), button)
 
         assert.is_true(Questie.db.profile.minimap.hide)
-        assert.spy(LibDBIconMock.Hide).was.called_with(_, "Questie")
+        assert.spy(LibDBIconMock.Hide).was.called_with(_, "DeV’s Quest Tracker")
     end)
 
     it("should add the button to the compartment when toggled on", function()
         MinimapIcon.ToggleCompartment(true)
 
         assert.is_true(Questie.db.profile.minimap.showInCompartment)
-        assert.spy(LibDBIconMock.AddButtonToCompartment).was.called_with(_, "Questie")
+        assert.spy(LibDBIconMock.AddButtonToCompartment).was.called_with(_, "DeV’s Quest Tracker")
         assert.spy(LibDBIconMock.RemoveButtonFromCompartment).was.not_called()
     end)
 
@@ -454,7 +454,7 @@ describe("MinimapIcon", function()
         MinimapIcon.ToggleCompartment(false)
 
         assert.is_false(Questie.db.profile.minimap.showInCompartment)
-        assert.spy(LibDBIconMock.RemoveButtonFromCompartment).was.called_with(_, "Questie")
+        assert.spy(LibDBIconMock.RemoveButtonFromCompartment).was.called_with(_, "DeV’s Quest Tracker")
         assert.spy(LibDBIconMock.AddButtonToCompartment).was.not_called()
     end)
 
@@ -478,8 +478,8 @@ describe("MinimapIcon", function()
 
         MinimapIcon.RefreshProfile()
 
-        assert.spy(LibDBIconMock.Refresh).was.called_with(_, "Questie", profileMinimap)
-        assert.spy(LibDBIconMock.RemoveButtonFromCompartment).was.called_with(_, "Questie")
+        assert.spy(LibDBIconMock.Refresh).was.called_with(_, "DeV’s Quest Tracker", profileMinimap)
+        assert.spy(LibDBIconMock.RemoveButtonFromCompartment).was.called_with(_, "DeV’s Quest Tracker")
         assert.is_false(profileMinimap.showInCompartment)
     end)
 
@@ -488,7 +488,7 @@ describe("MinimapIcon", function()
 
         MinimapIcon.RefreshProfile()
 
-        assert.spy(LibDBIconMock.AddButtonToCompartment).was.called_with(_, "Questie")
+        assert.spy(LibDBIconMock.AddButtonToCompartment).was.called_with(_, "DeV’s Quest Tracker")
         assert.is_true(Questie.db.profile.minimap.showInCompartment)
     end)
 end)

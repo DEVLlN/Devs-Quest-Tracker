@@ -179,7 +179,8 @@ function QuestFocusButton.New(index, parent)
         self.questId = quest.Id
         self.expectedQuest = quest.enrichment
 
-        local isFocused = _IsFocused(quest.Id)
+        local guide = not Questie.db.char.TrackerFocus and TrackerUtils.polestarQuestID
+        local isFocused = guide and guide == quest.Id or (not guide and _IsFocused(quest.Id))
         local canFocus = QuestieCompat.IsSuperTrackingSupported() or TrackerMapEligibility.GetCapabilities(quest).canFocusQuest
         -- A focused quest keeps its button even when it lost eligibility, so it can still be unfocused.
         if (not Questie.db.profile.trackerShowQuestFocusButtons) or (not (canFocus or isFocused)) then

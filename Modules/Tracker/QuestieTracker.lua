@@ -237,6 +237,7 @@ function QuestieTracker.Initialize()
     -- Register keybinding label unconditionally so it's available in Key Bindings UI
     -- even when tracker starts disabled
     QuestieTracker.SetupKeybinding()
+    if Questie.IsForever and TrackerUtils.WatchPolestar then TrackerUtils.WatchPolestar() end
 
     if (not Questie.db.profile.trackerEnabled) then
         -- The Tracker is disabled. We still keep the map's "Hide icons of untracked quests"
@@ -841,7 +842,7 @@ function QuestieTracker.ToggleTracker()
 end
 
 function QuestieTracker.SetupKeybinding()
-    _G.BINDING_NAME_QUESTIE_TOGGLE_TRACKER = l10n("Toggle DeV’s Quest Tracker Tracker")
+    _G.BINDING_NAME_QUESTIE_TOGGLE_TRACKER = l10n("Toggle DeV’s Quest Tracker")
 end
 
 -- TrackerData revision shown by the last completed layout. Nil makes the next quest-log check lay out.
@@ -1082,7 +1083,7 @@ function QuestieTracker:UpdateFormatting(combatCategoryRedraw)
         TrackerHeaderFrame:Update()
     end
 
-    if TrackerLinePool.GetCurrentLine() and TrackerLayout.GetLineWidth() > 1 then
+    if TrackerLayout.GetLineWidth() > 1 and TrackerLinePool.GetHighestIndex() > 0 then
         local trackerVarsCombined = TrackerLayout.GetLineWidth() + trackerMarginRight
         TrackerLinePool.UpdateWrappedLineWidths(TrackerLayout.GetLineWidth())
         local margins = TrackerLayout.GetMargins()
@@ -1227,25 +1228,8 @@ function QuestieTracker:UpdateHeight(lastLineFocusHeight)
     local trackerHeaderlessHeight = Questie.db.profile.trackerFontSizeZone + 22
 
     if Questie.db.char.isTrackerExpanded then
-        -- Removes any padding from the last line in the tracker
-        local currentLine = TrackerLinePool.GetCurrentLine()
-        if (not currentLine) then
-            return
-        end
-
-        currentLine:SetHeight(math.max(currentLine.label:GetStringHeight(), lastLineFocusHeight or 0))
-
-        -- Lines are stacked without gaps, so their summed heights are the content height.
-        -- Screen coordinates (GetTop/GetBottom) are not used, because they are nil while the tracker has no resolved position.
-        local contentHeight = 0
-        for i = 1, TrackerLinePool.GetHighestIndex() do
-            contentHeight = contentHeight + TrackerLinePool.GetLine(i):GetHeight()
-        end
-
-        if currentLine.mode ~= "zone" then
-            -- Add 3 pixels to bottom of tracker to account for text that traverses beyond the GetStringHeight() function such as lower case "g".
-            contentHeight = contentHeight + 3
-        end
+        local contentHeight = TrackerLayout.ContentHeight(TrackerLinePool, lastLineFocusHeight)
+        if not contentHeight then return end
         trackerQuestFrame.ScrollChildFrame:SetHeight(contentHeight)
 
         -- Set the baseFrame to full height so we can measure it

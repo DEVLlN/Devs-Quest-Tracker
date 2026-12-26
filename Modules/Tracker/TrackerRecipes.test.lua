@@ -220,6 +220,23 @@ describe("TrackerRecipes", function()
             assert.spy(route).was.called_with("DevsQuestTracker", 1458, 0.62, 0.43, "Ronald Burch", "vendor")
         end)
 
+        it("passes vendor coordinates to Polestar without also starting another route", function()
+            local utils = QuestieLoader:ImportModule("TrackerUtils")
+            local old = utils.TryPolestarRoute
+            local start = spy.new(function() return true end)
+            utils.TryPolestarRoute = start
+            polestar.Codex.Quest = function() return {objectives = {{type = "item", id = 3713}}} end
+            polestar.Lookup.Sources = function()
+                return {{type = "vendor", available = true, map = 1458, x = 62, y = 43, travel = 3, label = "Vendor"}}
+            end
+            _G.C_Map = {GetMapInfo = function() return {name = "Undercity"} end}
+            local found = TrackerRecipes.FindQuestItemVendor({Type = "item", questId = 1218, NativeIndex = 1})
+            utils.TryPolestarRoute = old
+            assert.is_true(found)
+            assert.spy(start).was.called_with(1458, .62, .43, "Vendor")
+            assert.spy(route).was.not_called()
+        end)
+
         it("falls back to QuestieDB vendors for any tracked ingredient", function()
             _G.Polestar = nil
             questDB.QueryItemSingle = function(itemId, field)

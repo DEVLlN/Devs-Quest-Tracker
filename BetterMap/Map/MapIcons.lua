@@ -1,11 +1,13 @@
 local _, ns = ...
 local S = ns.MapStitch
 local mod = ns:GetModule("worldmap")
+local questMap = QuestieLoader:ImportModule("QuestieMap")
 local quests = QuestieLoader:ImportModule("QuestieQuest")
 local questMenu = QuestieLoader:ImportModule("QuestieMenu")
 
 local focusButton = QuestieLoader:ImportModule("QuestFocusButton")
 local questLinks = QuestieLoader:ImportModule("HandleSetHyperlink")
+local trackerUtils = QuestieLoader:ImportModule("TrackerUtils")
 local tracker = QuestieLoader:ImportModule("QuestieTracker")
 local icons = {}
 ns.MapIcons = icons
@@ -139,7 +141,6 @@ function icons.RefreshServicePins()
 end
 
 if ns.RegisterEvent then
-    local questMap = QuestieLoader:ImportModule("QuestieMap")
     local townsfolk = QuestieLoader:ImportModule("Townsfolk")
     local shouldShow = questMap.ShouldShowManualIcon
     function questMap.ShouldShowManualIcon(pin)
@@ -213,7 +214,7 @@ function icons.SetSize(mini, key, value, service)
     local addonSize = mini and type(key) == "string" and key:sub(1, 6) == "addon:"
     if mini and (not key or addonSize) and mod.RefreshMinimapMarkers then mod.RefreshMinimapMarkers(key) end
     if addonSize then return end
-    QuestieLoader:ImportModule("QuestieMap"):RescaleIcons()
+    questMap:RescaleIcons()
     if mini and (not key or key == "active") and mod.RefreshActiveMinimap then mod.RefreshActiveMinimap() end
     if not mini then
         for id, set in pairs(S.PinSets()) do
@@ -431,6 +432,20 @@ function icons.QuestGroupControls(key, master)
     return control(false), control(true)
 end
 
+function icons.RouteStitchedPoint(zone, x, y)
+    local p = _G.Polestar
+    local allowed = true
+    if p and p.Get then
+        local ok, enabled = pcall(p.Get, "nav.mapPlan")
+        allowed = ok and enabled == true
+    end
+    if allowed and trackerUtils and trackerUtils.TryPolestarRoute and trackerUtils.TryPolestarRoute(zone, x, y) then return true end
+    local api = _G.ShortestPathForever and _G.ShortestPathForever.API
+    if not api or type(api.Navigate) ~= "function" then return false end
+    local ok, started = pcall(api.Navigate, "DevsQuestTracker", zone, x, y)
+    return ok and started == true
+end
+
 function icons.WorldQuestsEnabled()
     local profile = Questie.db.profile
     return profile.enabled ~= false and profile.enableMapIcons ~= false
@@ -444,6 +459,12 @@ function icons.FocusQuest(questID, mapID, x, y, route)
 
     ns.OutOfCombat("quest", function()
         if not C_QuestLog.IsOnQuest(questID) then return end
+        if route and trackerUtils and trackerUtils.TryPolestarRoute
+            and trackerUtils.TryPolestarRoute(mapID, x, y, C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(questID)) then
+            if focusButton.SelectQuest(questID) then tracker:Update() end
+            if mod.RefreshQuestFocus then mod.RefreshQuestFocus() end
+            return
+        end
         local ok = pcall(C_SuperTrack.SetSuperTrackedQuestID, questID)
         if not ok or C_SuperTrack.GetSuperTrackedQuestID() ~= questID then return end
 
@@ -474,17 +495,31 @@ function icons.ActivateMinimapQuest(id, mapID, x, y, offer, title)
         else
             return
         end
-        local api = route and _G.ShortestPathForever and _G.ShortestPathForever.API
+        if not route then return end
+        local name = C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id)
+        if trackerUtils and trackerUtils.TryPolestarRoute and trackerUtils.TryPolestarRoute(mapID, x, y, name or title) then return end
+        local api = _G.ShortestPathForever and _G.ShortestPathForever.API
         if api and api.Navigate and type(mapID) == "number" and mapID > 0
             and type(x) == "number" and x >= 0 and x <= 1 and type(y) == "number" and y >= 0 and y <= 1 then
-            local name = C_QuestLog.GetTitleForQuestID and C_QuestLog.GetTitleForQuestID(id)
             pcall(api.Navigate, "DevsQuestTracker", mapID, x, y, name or title)
         end
     end)
 end
 
+function icons.UsesPolestar()
+    return trackerUtils and trackerUtils.PolestarNavigation and trackerUtils.PolestarNavigation() ~= nil
+end
+
 function icons.ActivateQuest(questID, mapID, x, y, u, v, accepted, route)
-    if accepted then icons.FocusQuest(questID, mapID, x, y, route) end
+    if accepted then
+        -- Inspecting a quest should not replace the active guide. Use the same
+        -- local selection and explicit Shift route as the minimap.
+        if icons.UsesPolestar() then
+            icons.ActivateMinimapQuest(questID, mapID, x, y)
+        else
+            icons.FocusQuest(questID, mapID, x, y, route)
+        end
+    end
     if u and v and S.GlideToWorld then
         S.GlideToWorld(u, v, 6)
         return true

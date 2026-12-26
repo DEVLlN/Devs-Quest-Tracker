@@ -14,6 +14,8 @@ QuestEventHandler.private = QuestEventHandler.private or {}
 local QuestLogCache = QuestieLoader:ImportModule("QuestLogCache")
 ---@type QuestieQuest
 local QuestieQuest = QuestieLoader:ImportModule("QuestieQuest")
+---@type TrackerUtils
+local TrackerUtils = QuestieLoader:ImportModule("TrackerUtils")
 ---@type QuestieJourney
 local QuestieJourney = QuestieLoader:ImportModule("QuestieJourney")
 ---@type QuestieNameplate
@@ -345,7 +347,7 @@ function _QuestEventHandler:HandleQuestAccepted(questId, isRetry)
     QuestieQuest:SetObjectivesDirty(questId)
 
     if Questie.IsForever and Questie.db.profile.trackerEnabled then
-        QuestieLoader:ImportModule("TrackerUtils").AcceptAndReveal(questId)
+        TrackerUtils.AcceptAndReveal(questId)
     end
     QuestieJourney:AcceptQuest(questId)
     if isRetry then

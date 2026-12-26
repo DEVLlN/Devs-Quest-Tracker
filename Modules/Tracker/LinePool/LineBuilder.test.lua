@@ -305,25 +305,10 @@ describe("LineBuilder", function()
         end)
     end)
 
-    describe("IndentTitle", function()
-        it("should move the title behind the indent with a gap of 2 pixels", function()
-            local line = _Line()
-
-            LineBuilder.IndentTitle(line, 24)
-
-            assert.spy(line.label.SetPoint).was.called_with(match._, "TOPLEFT", match._, "TOPLEFT", 46, 0)
-        end)
-
-        it("should size the line and the tracker to the indented text", function()
-            local line = _Line()
-
-            LineBuilder.IndentTitle(line, 24)
-
-            assert.are_same({174}, updatedWidths)
-            assert.are_same({144}, trackedWidths)
-            assert.spy(line.label.SetWidth).was.called_with(match._, 326)
-            assert.spy(line.SetWidth).was.called_with(match._, 370)
-        end)
+    it("keeps the title aligned when the quest has right-side item buttons", function()
+        local line = LineBuilder.AddTitle({text = "Quest", clickMode = "quest", target = {Id = 1}})
+        assert.equal(20, line.titleMarginLeft)
+        assert.spy(line.label.SetPoint).was.called_with(match._, "TOPLEFT", match._, "TOPLEFT", 20, 0)
     end)
 
     describe("AddObjective", function()

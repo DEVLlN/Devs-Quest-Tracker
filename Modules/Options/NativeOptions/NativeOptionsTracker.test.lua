@@ -57,6 +57,18 @@ describe("native tracker options", function()
         _G.QuestMapFrame = originals.QuestMapFrame
     end)
 
+    it("does not duplicate the tracker name in option tooltips", function()
+        local function check(items)
+            for _, option in pairs(items) do
+                if type(option.tooltip) == "string" then
+                    assert.is_nil(option.tooltip:find("Tracker Tracker", 1, true))
+                end
+                if type(option.items) == "table" then check(option.items) end
+            end
+        end
+        check(LoadTab())
+    end)
+
     it("edits, saves, resets, and reapplies the category order", function()
         QuestieOptionsEngine.QueueRefresh = function() end
         QuestieLoader:ImportModule("QuestieCombatQueue").Queue = function(_, callback) callback() end
@@ -73,6 +85,32 @@ describe("native tracker options", function()
         assert.are.same({["Zones first"] = "Zones first"}, items.preset.options())
         items.loadPreset.func()
         assert.are.equal("zone", items.category.get()[1])
+    end)
+
+    it("keeps the Polestar controls independent and hides them when absent", function()
+        local old = _G.Polestar
+        Questie.IsForever = true
+        _G.Polestar = nil
+        local without = LoadTab().group_quests.items
+        _G.Polestar = {}
+        local with = LoadTab().group_quests.items
+        _G.Polestar = old
+        assert.is_false(without.polestarTurnIns.visible)
+        assert.is_false(without.polestarNavigation.visible)
+        assert.is_true(with.polestarTurnIns.visible)
+        assert.is_true(with.polestarNavigation.visible)
+        assert.is_false(without.polestarHighlight.visible)
+        assert.is_true(with.polestarHighlight.visible)
+        local watch = stub(trackerUtils, "WatchPolestar", function() end)
+        with.polestarHighlight.set(nil, true)
+        watch:revert()
+        assert.stub(watch).was.called(1)
+        assert.is_true(with.polestarHighlight.get())
+        with.polestarTurnIns.set(nil, true)
+        with.polestarNavigation.set(nil, false)
+        assert.is_true(with.polestarTurnIns.get())
+        assert.is_false(with.polestarNavigation.get())
+        assert.spy(tracker.Update).was.called(1)
     end)
 
     it("shows TomTom integration options only while TomTom is available", function()

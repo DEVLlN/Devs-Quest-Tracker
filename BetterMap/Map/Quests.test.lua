@@ -91,7 +91,8 @@ describe("Better Map quest pin visibility", function()
             end},
         }
         local modules = {
-            QuestieMenu = {}, QuestFocusButton = {}, HandleSetHyperlink = {}, QuestieTracker = {},
+            HBD = {},
+            QuestieMenu = {}, QuestFocusButton = {}, HandleSetHyperlink = {}, QuestieTracker = {}, TrackerUtils = {},
             QuestieQuest = questieQuests,
             QuestieMap = questMap,
             QuestieDB = {
@@ -341,6 +342,60 @@ describe("Better Map quest pin visibility", function()
         assert.are.equal(1.5, complete.scale)
     end)
 
+    it("yields only matching world shapes and restores them when Polestar stops drawing", function()
+        local env = getfenv(mod.RefreshQuestFocus)
+        local updates, hull = 0, {}
+        mod.RefreshQuestAreas = function() updates = updates + 1 end
+        local function shape(layer, pin)
+            return {data = {layer = {name = layer}, pin = pin}}
+        end
+        local goal = {quest=7, map=1, spots={}}
+        env.Polestar = {
+            Engine = {GetStepIndex=function() return 1 end,
+                GetGuide=function() return {steps={{goals={goal}}}} end},
+            Nav = {API={Target=function() return {quest=9} end},
+                layers={Regions=function() return {{hull=hull}} end}},
+            Pins = {GetWorldFrames=function(kind)
+                if kind == "areas" then return {shape("nav.target", {})} end
+                return {shape("quests.objectives", {refs={{q=1},3}}),
+                    shape("nav.goalAreas", {hull=hull}), shape("nav.hereAreas", {hull={}}),
+                    shape("other", {refs={4}})}
+            end},
+        }
+        world:OnUpdate(.3)
+        assert.same({[1]=true,[3]=true,[7]=true,[9]=true}, mod.polestarWorldAreas)
+        world:OnUpdate(.3)
+        assert.equal(1, updates)
+        env.Polestar.Pins.GetWorldFrames = function() return {} end
+        world:OnUpdate(.3)
+        assert.same({}, mod.polestarWorldAreas)
+        assert.equal(2, updates)
+    end)
+
+    it("follows guide areas, gives manual clicks priority and clears stale shapes", function()
+        local env = getfenv(mod.RefreshQuestFocus)
+        local utils = env.QuestieLoader:ImportModule("TrackerUtils")
+        local id
+        mod.PadQuestFocus = function(q) id = q end
+        env.Questie.db.char = {}
+        env.GetQuestUiMapID = function(q) return q + 10 end
+        zoneQuests = {{questID = 1, x = .2, y = .2}}
+        mod:RefreshQuests()
+        nextFrame()
+        utils.polestarQuestID = 3
+        utils.refreshGuideMap()
+        assert.equal(3, id)
+        env.Questie.db.char.trackerLocalSelection = 1
+        mod.RefreshQuestFocus()
+        assert.equal(1, id)
+        env.Questie.db.char.trackerLocalSelection = nil
+        mod.RefreshQuestFocus()
+        assert.equal(3, id)
+        utils.polestarQuestID = nil
+        mod.RefreshQuestFocus()
+        assert.is_not.equal(3, id)
+    end)
+
     it("switches local quest areas with hidden badges and prefers the quest zone", function()
         local env = getfenv(mod.RefreshQuestFocus)
         local id, zone
@@ -367,9 +422,10 @@ describe("Better Map quest pin visibility", function()
         local function noop() end
         env.Minimap = {GetSize = noop}
         env.Questie.db.char = {trackerLocalSelection = 1}
-        local hbd = {GetZoneSize = function() return 1000, 800 end,
-            GetPlayerZonePosition = function() return .5, .25, 12 end}
-        env.QuestieLoader.ImportModule = function(_, name) assert.equal("HBD", name) return hbd end
+        local hbd = env.QuestieLoader:ImportModule("HBD")
+        hbd.GetZoneSize = function() return 1000, 800 end
+        hbd.GetPlayerZonePosition = function() return .5, .25, 12 end
+        env.QuestieLoader.ImportModule = function() error("unexpected runtime import") end
         mod.QuestieModule = function() return {GetMinimapView = function() return radius, rotating end} end
         env.CreateFrame = function(kind)
             local f = newPin(false)
@@ -406,6 +462,17 @@ describe("Better Map quest pin visibility", function()
         radius = 50
         clip:OnUpdate(.1)
         assert.same({2000,1600}, blob.size)
+        env.Polestar = {Pins = {GetMinimapHulls=function(layer)
+            if layer == "quests.objectives" then return {{pin={refs={{q=3}}}}} end
+        end}}
+        clip:OnUpdate(.25)
+        assert.is_false(blob.shown)
+        assert.is_true(clip.shown)
+        env.Polestar.Pins.GetMinimapHulls = function() return {{pin={refs={1}}}} end
+        clip:OnUpdate(.25)
+        assert.is_true(blob.shown)
+        assert.equal(3, blob.id)
+        env.Polestar = nil
         rotating = true
         clip:OnUpdate(.1)
         assert.is_false(blob.shown)

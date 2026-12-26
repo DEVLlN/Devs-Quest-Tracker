@@ -870,6 +870,21 @@ describe("Stitched world map zone highlight", function()
         assert.equal(objective, selected)
     end)
 
+    it("routes a stitched world click using coordinates of the zone under the cursor", function()
+        local _, namespace = FindUpvalue(mod.RouteAcrossZones, "ns")
+        local map = {GetMapID = function() return 1 end}
+        SetUpvalue(mod.RouteAcrossZones, "map", map)
+        local destination
+        namespace.MapIcons = {RouteStitchedPoint = function(...) destination = {...} return true end}
+        mod.CursorWorld = function() return .75, .4375 end
+        assert.is_true(mod.RouteAcrossZones())
+        assert.same({4, .5, .25}, destination)
+        map.GetMapID = function() return 4 end
+        destination = nil
+        assert.is_false(mod.RouteAcrossZones())
+        assert.is_nil(destination)
+    end)
+
     it("identifies a pass-through riding instructor from the live tooltip but rejects stale owners", function()
         local _, namespace = FindUpvalue(mod.TryHideMapIcon, "ns")
         local env = getfenv(mod.TryHideMapIcon)

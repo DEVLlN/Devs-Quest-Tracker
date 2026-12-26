@@ -666,7 +666,8 @@ describe("QuestieTracker", function()
         local header, pool, revision, RecipeSection, ScenarioSection, AchievementSection, QuestSection, drawnSections, questFrame
 
         local function _UnprotectedFrame()
-            return {IsProtected = function() return false end, IsVisible = function() return true end}
+            return {IsProtected = function() return false end, IsVisible = function() return true end,
+                SetHeight = function(self, h) self.h = h end, GetHeight = function(self) return self.h or 22 end}
         end
 
         before_each(function()
@@ -742,7 +743,6 @@ describe("QuestieTracker", function()
 
             dofile("Localization/l10n.lua")
             dofile("Modules/Tracker/TrackerLayout.lua")
-            QuestieLoader:ImportModule("TrackerLayout").SetItemColumnShown = spy.new(function() end)
             dofile("Modules/Tracker/QuestieTracker.lua")
             QuestieTracker.started = false
             QuestieTracker.alreadyHooked = nil
@@ -776,30 +776,52 @@ describe("QuestieTracker", function()
             assert.spy(AchievementSection.Draw).was.not_called()
         end)
 
-        it("should show the quest item column when a quest item button is visible", function()
-            local originalPredicate = QuestSection.HasVisibleQuestItems
-            local passedArguments
-            QuestSection.HasVisibleQuestItems = function(...)
-                passedArguments = {...}
-                return true
-            end
-            local sortedQuestIds, questDetails = {1}, {[1] = {}}
-            TrackerUtils.GetSortedQuestIds = function() return sortedQuestIds, questDetails end
-            now = 1
-
-            QuestieTracker:Update()
-            QuestSection.HasVisibleQuestItems = originalPredicate
-
-            assert.are_same({sortedQuestIds, questDetails}, passedArguments)
-            assert.spy(QuestieLoader:ImportModule("TrackerLayout").SetItemColumnShown).was.called_with(true)
+        it("starts listening for Polestar guide changes on Forever", function()
+            local utils = QuestieLoader:ImportModule("TrackerUtils")
+            local watch = stub(utils, "WatchPolestar", function() end)
+            Questie.IsForever = true
+            QuestieTracker.started = false
+            local ok, err = coroutine.resume(coroutine.create(QuestieTracker.Initialize))
+            watch:revert()
+            assert.is_true(ok, err)
+            assert.stub(watch).was.called(1)
         end)
 
-        it("should hide the quest item column when no quest item button is visible", function()
+        it("keeps the entire final header when the row cursor is past the pool", function()
+            local screen = stub(_G, "GetScreenHeight", function() return 1000 end)
+            local oldHighest, oldLine = pool.GetHighestIndex, pool.GetLine
+            pool.GetHighestIndex = function() return 1 end
+            pool.GetLine = function()
+                return {mode = "zone", GetHeight = function() return 20 end,
+                    label = {GetStringHeight = function() return 0 end, GetHeight = function() return 16 end}}
+            end
+            local cfg = Questie.db.profile
+            cfg.trackerFontSizeZone, cfg.TrackerHeight, cfg.trackerHeightRatio = 16, 0, 0.5
+            cfg.trackerHeaderEnabled = true
+            Questie.db.char.isTrackerExpanded = true
+            local ok, err = pcall(QuestieTracker.UpdateHeight, QuestieTracker)
+            pool.GetHighestIndex, pool.GetLine = oldHighest, oldLine
+            screen:revert()
+            assert.is_true(ok, err)
+            assert.equal(20, questFrame:GetHeight())
+        end)
+
+        it("passes item details to the row renderer without reserving a global column", function()
+            local ids, details = {1}, {[1] = {sourceItemId = 123}}
+            TrackerUtils.GetSortedQuestIds = function() return ids, details end
+            QuestSection.HasVisibleQuestItems = spy.new(function() return true end)
             now = 1
-
             QuestieTracker:Update()
+            assert.spy(QuestSection.DrawOrdered).was.called_with(ids, details, nil, nil, nil)
+            assert.spy(QuestSection.HasVisibleQuestItems).was.not_called()
+        end)
 
-            assert.spy(QuestieLoader:ImportModule("TrackerLayout").SetItemColumnShown).was.called_with(false)
+        it("names the tracker toggle without repeating Tracker", function()
+            local previous = _G.BINDING_NAME_QUESTIE_TOGGLE_TRACKER
+            QuestieTracker.SetupKeybinding()
+            local label = _G.BINDING_NAME_QUESTIE_TOGGLE_TRACKER
+            _G.BINDING_NAME_QUESTIE_TOGGLE_TRACKER = previous
+            assert.equal("Toggle DeV’s Quest Tracker", label)
         end)
 
         it("should draw the achievement section from WotLK on", function()

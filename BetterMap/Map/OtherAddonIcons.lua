@@ -155,6 +155,15 @@ local function change(f,t,key,get,set,value)
     end
 end
 
+local function changeMouse(f,t,mouse)
+    if f.IsMouseClickEnabled and f.SetMouseClickEnabled and f.IsMouseMotionEnabled and f.SetMouseMotionEnabled then
+        change(f,t,"click",f.IsMouseClickEnabled,f.SetMouseClickEnabled,mouse)
+        change(f,t,"motion",f.IsMouseMotionEnabled,f.SetMouseMotionEnabled,mouse)
+    else
+        change(f,t,"mouse",f.IsMouseEnabled,f.EnableMouse,mouse)
+    end
+end
+
 local watchedMap, watchedCanvas
 local spf = "ShortestPathForever"
 -- RareScanner and ForeverCore both reset the frame scale before computing
@@ -553,12 +562,7 @@ apply = function(f,name)
     change(f,t,"alpha",f.GetAlpha,f.SetAlpha,opacity ~= 1 and opacity or nil)
     local mouse
     if opacity == 0 then mouse = false end
-    if f.IsMouseClickEnabled and f.SetMouseClickEnabled and f.IsMouseMotionEnabled and f.SetMouseMotionEnabled then
-        change(f,t,"click",f.IsMouseClickEnabled,f.SetMouseClickEnabled,mouse)
-        change(f,t,"motion",f.IsMouseMotionEnabled,f.SetMouseMotionEnabled,mouse)
-    else
-        change(f,t,"mouse",f.IsMouseEnabled,f.EnableMouse,mouse)
-    end
+    changeMouse(f,t,mouse)
     t.size = nil
     if name and (size ~= 1 or zoomBase(f,name)) then watchSize(f,t,size) end
     t.sizing = true
@@ -1249,7 +1253,7 @@ local function minimapVisibility(pin, hidden)
     local mouse
     if hidden then mouse = false end
     change(pin,state,"alpha",pin.GetAlpha,pin.SetAlpha,hidden and 0 or nil)
-    change(pin,state,"mouse",pin.IsMouseEnabled,pin.EnableMouse,mouse)
+    changeMouse(pin,state,mouse)
     mutedMini[pin] = hidden and state or nil
 end
 
@@ -1312,18 +1316,27 @@ function mod.SizeMarkerFrame(pin, factor)
     if factor == 1 and not saved then return end
     local w,h = pin:GetSize()
     if not w or not h or w <= 0 or h <= 0 then return end
-    if saved and saved.w == w and saved.h == h then w,h = saved.x,saved.y end
-    if not saved or saved.factor ~= factor or saved.x ~= w or saved.y ~= h then
-        pin:SetSize(w*factor,h*factor)
-        local a,b = pin:GetSize()
-        dimensions[pin] = factor ~= 1 and {x=w,y=h,w=a,h=b,factor=factor} or nil
+    -- Providers can reset a recycled frame to the same base size between scans.
+    if saved and saved.w == w and saved.h == h then
+        if saved.factor == factor then return end
+        w,h = saved.x,saved.y
     end
+    pin:SetSize(w*factor,h*factor)
+    local a,b = pin:GetSize()
+    dimensions[pin] = factor ~= 1 and {x=w,y=h,w=a,h=b,factor=factor} or nil
 end
 
 local miniRecords = setmetatable({}, {__mode="k"})
 local worldCopies, copySet = {},nil
 function mod.RefreshWorldCopies()
-    if not watchedMap or not watchedMap:IsShown() or InCombatLockdown() or not mod.IsStitched() then return end
+    if not watchedMap or not watchedMap:IsShown() or InCombatLockdown() then return end
+    if not mod.IsStitched() then
+        for original,pin in pairs(worldCopies) do
+            ns.MapStitch.RemovePin(copySet,pin)
+            worldCopies[original]=nil
+        end
+        return
+    end
     if not next(worldCopies) and not next(miniRecords) then return end
     local S = ns.MapStitch
     local keep = {}
@@ -1380,7 +1393,9 @@ local registered = setmetatable({}, {__mode="k"})
 local function inspectMinimapPin(pin)
     if registered[pin] or pin.POI or pin.omIconKey or pin.questId or pin.questID or not editable(pin) then return end
     if not ((pin.mapX and pin.mapY) or (pin.uiMapID and pin.x and pin.y)) then return end
-    if not pin.GetWidth or pin:GetWidth()>160 or not pin:IsShown() then return end
+    if not pin.GetWidth or not pin:IsShown() then return end
+    local width, saved = pin:GetWidth(), dimensions[pin]
+    if width > 160 and (not saved or saved.w ~= width) then return end
     local name = owner(pin)
     if not name or name == spf or name == rare then return end
     styleRegistered(empty,name,pin)
